@@ -577,7 +577,8 @@ local defaults = {
             vehicle = {
                 x_position = -40,
                 y_offset = -5,
-                artstyle = true
+                artstyle = true,
+                anchor_mainbar = false -- Art rests on the main bar's bottom edge instead of the screen's
             },
             totem = {
                 x_position = 0,

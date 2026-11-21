@@ -125,6 +125,25 @@ local function BuildAdditionalBarsTab(scroll)
         requiresReload = true,
     })
 
+    C:AddToggle(vehicle, {
+        label = LO["Anchor to Main Bar"],
+        desc = LO["Place the vehicle bar art on the main bar's position instead of the bottom of the screen, so it follows the main bar when you move it."],
+        dbPath = "additional.vehicle.anchor_mainbar",
+        callback = function()
+            if addon.RefreshVehicle then addon.RefreshVehicle() end
+        end,
+    })
+
+    C:AddSlider(vehicle, {
+        dbPath = "mainbars.scale_vehicle",
+        label = LO["Vehicle Bar Scale"],
+        min = 0.5, max = 2.0, step = 0.01,
+        width = 250,
+        callback = function()
+            if addon.RefreshVehicle then addon.RefreshVehicle() end
+        end,
+    })
+
     -- ====================================================================
     -- TOTEM BAR
     -- ====================================================================

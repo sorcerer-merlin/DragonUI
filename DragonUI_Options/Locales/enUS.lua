@@ -773,6 +773,9 @@ L["Show Empty Slots"] = true
 L["Vehicle Bar"] = true
 L["Blizzard Art Style"] = true
 L["Use Blizzard vehicle bar art with health/power display. Requires reload."] = true
+L["Anchor to Main Bar"] = true
+L["Place the vehicle bar art on the main bar's position instead of the bottom of the screen, so it follows the main bar when you move it."] = true
+L["Vehicle Bar Scale"] = true
 
 -- Totem Bar
 L["Totem Bar (Shaman)"] = true

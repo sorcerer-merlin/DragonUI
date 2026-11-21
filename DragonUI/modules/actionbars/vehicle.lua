@@ -383,6 +383,21 @@ end
 -- CUSTOM VEHICLE ART (artstyle=true only)
 -- ============================================================================
 
+-- Optionally the art rests on the main bar's bottom edge instead of the screen's: it replaces the
+-- main bar, so a main bar moved in the editor takes the art with it and frames below stay clear.
+-- Secure frame: only out of combat; the slide reads its resting spot from this anchor.
+local function VehicleArt_ApplyAnchor()
+    if not vehicleArt or InCombatLockdown() then return end
+    local mainBar = mainBarFrame or addon.MainBar or _G.DragonUI_MainActionBar
+    vehicleArt:ClearAllPoints()
+    if config.additional.vehicle.anchor_mainbar and mainBar then
+        vehicleArt:SetPoint('BOTTOM', mainBar, 'BOTTOM', 0, 0)
+    else
+        vehicleArt:SetPoint('BOTTOM', UIParent, 'BOTTOM', 0, 0)
+    end
+    VehicleSlide_SetAnchor(vehicleArt)
+end
+
 local function CreateVehicleArtFrames()
     if vehicleArt then return end
 
@@ -394,7 +409,7 @@ local function CreateVehicleArtFrames()
     )
     vehicleArt:SetScale(config.mainbars.scale_vehicle or 1)
     vehicleArt:Hide()
-    VehicleSlide_SetAnchor(vehicleArt)
+    VehicleArt_ApplyAnchor()
 
     -- vehiclebar: content container (buttons, health, power go here)
     -- Inherits visibility from parent — do NOT explicitly Hide() it
@@ -1219,6 +1234,7 @@ function addon.RefreshVehicle()
 
     if vehicleArt then
         vehicleArt:SetScale(config.mainbars.scale_vehicle or 1)
+        VehicleArt_ApplyAnchor()
     end
 end
 
