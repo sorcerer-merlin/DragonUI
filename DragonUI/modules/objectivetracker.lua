@@ -32,7 +32,7 @@ local MIN_CUSTOM_HEIGHT = 150
 local GUTTER = math.ceil(BADGE_SIZE) + 2
 -- Window style: padding inside the backdrop; the scroll bar sits in the right-hand padding.
 local WINDOW_PAD = 8
-local SCROLL_STEP = 3 * LINE_H
+local SCROLL_LINES = 1           -- text lines per mouse-wheel notch
 local BAR_W = 3
 local WINDOW_BACKDROP = {
     bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
@@ -655,6 +655,11 @@ local function fillBlock(block, data, width, size)
 
     local titleHeight = rowHeight(block.title)
     itemRows = itemRows + (titleHeight > LINE_H and 2 or 1)
+    -- Every row's top and height, for scrolling that stops on whole text lines.
+    local rows = block.rows or {}
+    block.rows = rows
+    for index = #rows, 1, -1 do rows[index] = nil end
+    rows[1] = { top = 0, height = titleHeight, region = block.title, title = true }
     local y = titleHeight - spacing
     local shown = 0
     for _, entry in ipairs(data.lines) do
@@ -677,6 +682,7 @@ local function fillBlock(block, data, width, size)
         if height == MULTI_LINE_H and not full then line.text:SetHeight(MULTI_LINE_H) else line.text:SetHeight(0) end
         line.dash:Show()
         line.text:Show()
+        rows[#rows + 1] = { top = y, height = height, region = line.text }
         y = y + height - spacing
     end
     for index = shown + 1, #block.lines do
@@ -831,18 +837,50 @@ local function screenRoom(least, screenOnly)
     return center and 2 * math.min(center - floor, ceiling - center)
 end
 
+-- The last line top at or above an offset, so a refresh never leaves a half line at the top.
+function OT.SnapOffset(offset)
+    local best = 0
+    for _, snap in ipairs(OT.snaps or {}) do
+        if snap <= (offset or 0) + 0.5 then best = snap else break end
+    end
+    return best
+end
+
+-- The wheel moves whole text lines: a title or objective line, or one line of a wrapped one.
+function OT.ScrollLines(count)
+    local snaps = OT.snaps
+    if not (snaps and #snaps > 1) then return end
+    local current, index = OT.SnapOffset(scroll:GetVerticalScroll()), 1
+    for i, snap in ipairs(snaps) do
+        if snap == current then index = i break end
+    end
+    index = math.max(1, math.min(index + count, #snaps))
+    OT.SetScroll(snaps[index])
+end
+
 -- Clamped to what overflows; the bar only shows when there is something to scroll to.
 function OT.SetScroll(offset)
     if not scroll then return end
     local range = OT.scrollRange or 0
     offset = math.max(0, math.min(offset or 0, range))
+    -- The clip ends under the last whole line in view; the panel keeps its size, the sliver stays empty.
+    local view = OT.viewHeight or 1
+    local clip = view
+    if range > 0 and OT.lineEnds then
+        for _, lineEnd in ipairs(OT.lineEnds) do
+            if lineEnd - offset > view + 0.5 then break end
+            if lineEnd > offset then clip = lineEnd - offset end
+        end
+    end
+    scroll:SetHeight(math.max(clip, 1))
     scroll:UpdateScrollChildRect()
     scroll:SetVerticalScroll(offset)
     if range <= 0 then
         bar:Hide()
         return
     end
-    local view, total = OT.viewHeight or 1, OT.contentHeight or 1
+    local total = OT.contentHeight or 1
+    bar:SetHeight(math.max(view, 1))
     local thumb = math.max(12, view * view / total)
     bar.thumb:SetHeight(thumb)
     bar.thumb:ClearAllPoints()
@@ -888,7 +926,15 @@ function OT.Refresh()
     header:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -pad, -(pad + HEADER_DROP))
     -- The scroll area starts BADGE_LIFT above the first title so its badge isn't clipped.
     local top = pad + HEADER_DROP + header:GetHeight() + HEADER_GAP - BADGE_LIFT
+    -- Window style: the rows start 2 px under the title bar (which ends at 4 + its height).
+    if window then top = 4 + header:GetHeight() + WINDOW_PAD + HEADER_DROP - 2 + 2 end
     local frameW = pad + GUTTER + width + pad
+
+    -- One rendered line at this size, to count the lines inside a wrapped row.
+    measure:SetText("Ag")
+    local singleLine = math.max(measure:GetStringHeight(), 1)
+    -- Stops for the wheel, and the bottom edge of every visual line for the clip.
+    local snaps, ends = { 0 }, {}
 
     local shown, y, viewH = 0, BADGE_LIFT, 0
     for index = #timerBlocks, 1, -1 do timerBlocks[index] = nil end
@@ -902,6 +948,20 @@ function OT.Refresh()
             block:SetPoint("TOPLEFT", content, "TOPLEFT", GUTTER, -y)
             block:Show()
             if data.kind == "timer" then timerBlocks[#timerBlocks + 1] = block end
+            -- A stop at the top of every visual line; a title's sits higher so its badge shows whole.
+            for _, row in ipairs(block.rows) do
+                local h = math.min(row.region:GetStringHeight(), row.height)
+                local lines = math.max(1, math.floor(h / singleLine + 0.5))
+                for i = 0, lines - 1 do
+                    -- Rows overlap by `spacing`, so an objective's stop sits 1 px inside it (above
+                    -- would show the line before's descenders); a title's sits BADGE_LIFT above it.
+                    local lift = (row.title and i == 0) and BADGE_LIFT or -1
+                    local lineTop = y + row.top + i * h / lines
+                    local snap = lineTop - lift
+                    if snap > snaps[#snaps] + 1 then snaps[#snaps + 1] = snap end
+                    ends[#ends + 1] = lineTop + h / lines
+                end
+            end
             y = y + block:GetHeight() + QUEST_GAP
         end
         y = y - QUEST_GAP
@@ -917,7 +977,25 @@ function OT.Refresh()
         local viewMax = avail and (avail - top - pad)
         viewH = viewMax and math.min(y, viewMax) or y
         if reserved then viewH = math.max(reserved - top - pad, viewH) end
+
+        -- The furthest scroll lands on a line too: pad the bottom by the sliver it takes to get there.
+        local range = y - viewH
+        if range > 0.5 then
+            for _, snap in ipairs(snaps) do
+                if snap >= range - 0.5 then
+                    y = y + (snap - range)
+                    break
+                end
+            end
+        end
+        range = y - viewH
+        for index = #snaps, 1, -1 do
+            if snaps[index] > range + 0.5 then snaps[index] = nil end
+        end
     end
+    OT.snaps = snaps
+    table.sort(ends)
+    OT.lineEnds = ends
     for index = shown + 1, #blockPool do
         blockPool[index]:Hide()
         releaseBlockPOI(blockPool[index])
@@ -939,7 +1017,7 @@ function OT.Refresh()
         scroll:Show()
         OT.scrollRange = math.max(0, y - viewH)
         OT.viewHeight, OT.contentHeight = viewH, y
-        OT.SetScroll(scroll:GetVerticalScroll())
+        OT.SetScroll(OT.SnapOffset(scroll:GetVerticalScroll()))
         height = top + viewH + pad
     end
     frame:SetSize(frameW, height)
@@ -1040,13 +1118,13 @@ local function build()
     scroll:SetScrollChild(content)
     scroll:EnableMouseWheel(true)
     scroll:SetScript("OnMouseWheel", function(self, delta)
-        OT.SetScroll(self:GetVerticalScroll() - delta * SCROLL_STEP)
+        OT.ScrollLines(-delta * SCROLL_LINES)
     end)
 
     bar = CreateFrame("Frame", nil, frame)
     bar:SetWidth(BAR_W)
+    -- Top only: the clip's height changes with the scroll position, the bar spans the whole view.
     bar:SetPoint("TOPLEFT", scroll, "TOPRIGHT", 2, 0)
-    bar:SetPoint("BOTTOMLEFT", scroll, "BOTTOMRIGHT", 2, 0)
     bar.track = bar:CreateTexture(nil, "BACKGROUND")
     bar.track:SetAllPoints(bar)
     bar.track:SetTexture(1, 1, 1, 0.12)
