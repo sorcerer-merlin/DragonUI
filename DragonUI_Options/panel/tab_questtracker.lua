@@ -106,8 +106,17 @@ local function BuildQuesttrackerTab(scroll)
     })
 
     C:AddSlider(section, {
-        label = LO["Font Size"],
-        desc = LO["Font size for quest tracker text"],
+        label = LO["Title Font Size"],
+        desc = LO["Font size for quest and achievement titles."],
+        dbPath = "questtracker.title_font_size",
+        min = 8, max = 20, step = 1,
+        width = 200,
+        callback = RefreshQT,
+    })
+
+    C:AddSlider(section, {
+        label = LO["Objective Font Size"],
+        desc = LO["Font size for objective lines."],
         dbPath = "questtracker.font_size",
         min = 8, max = 18, step = 1,
         width = 200,

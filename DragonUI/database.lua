@@ -295,6 +295,7 @@ local defaults = {
             show_header = true,
             collapsed = false,   -- Survives reloads; Blizzard's own tracker forgets it
             font_size = 12,      -- Point size for quest tracker text (WoW default: 11)
+            title_font_size = 13, -- Point size for quest titles (objectives use font_size)
             custom_height = false, -- Off: the tracker runs down to the bags bar or the screen bottom
             height = 400,        -- Cap used when custom_height is on (slider range 150-1000); the rest scrolls
             window = false,      -- Backdrop panel behind the tracker

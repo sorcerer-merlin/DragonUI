@@ -79,6 +79,12 @@ local function fontSize()
     return (config and config.font_size) or 12
 end
 
+-- Quest titles may be larger than objectives; unset means the same size as the objectives.
+local function titleFontSize()
+    local config = addon.db and addon.db.profile and addon.db.profile.questtracker
+    return (config and tonumber(config.title_font_size)) or fontSize()
+end
+
 local function customHeight()
     local config = addon.db and addon.db.profile and addon.db.profile.questtracker
     local height = config and config.custom_height and tonumber(config.height)
@@ -616,7 +622,7 @@ local function acquireLine(block, index)
     return line
 end
 
-local function fillBlock(block, data, width, size)
+local function fillBlock(block, data, width, size, titleSize)
     block.kind = data.kind
     block.watchIndex, block.questLogIndex = data.watchIndex, data.questLogIndex
     block.questID, block.achievementID = data.questID, data.achievementID
@@ -637,8 +643,9 @@ local function fillBlock(block, data, width, size)
 
     -- Only the size changes: keeping each widget's own font path is what the old module did, and
     -- swapping in a narrow face made everything read a size smaller than it claimed.
+    titleSize = titleSize or size
     local titlePath, _, titleFlags = block.title:GetFont()
-    block.title:SetFont(titlePath, size, titleFlags)
+    block.title:SetFont(titlePath, titleSize, titleFlags)
     -- WatchFrame_SetLine narrows an item quest's first two visual rows so they clear the button.
     local itemRows = data.hasItem and 0 or 2
     block.title:SetWidth(itemRows < 2 and width - ITEM_WIDTH or width)
@@ -646,21 +653,24 @@ local function fillBlock(block, data, width, size)
     -- WatchFrame chains its lines with a +FONTSPACING overlap, so a 16px row advances by 14.
     local spacing = (LINE_H - size) / 2
     -- Blizzard caps a wrapped line at two rows; full wrap (the rows scroll now) lets it grow.
+    -- A row is LINE_H for Blizzard's sizes and grows with a larger font (titles can be bigger).
     local full = fullWrap()
-    local function rowHeight(region)
+    local function rowHeight(region, fontSize)
+        local lineH = math.max(LINE_H, fontSize + 4)
         local height = region:GetStringHeight()
-        if full then return math.max(LINE_H, math.ceil(height) + LINE_H - size) end
-        return height > LINE_H and MULTI_LINE_H or LINE_H
+        if full then return math.max(lineH, math.ceil(height) + lineH - fontSize) end
+        return height > lineH and (lineH + MULTI_LINE_H - LINE_H) or lineH
     end
 
-    local titleHeight = rowHeight(block.title)
-    itemRows = itemRows + (titleHeight > LINE_H and 2 or 1)
+    local titleLine = math.max(LINE_H, titleSize + 4)
+    local titleHeight = rowHeight(block.title, titleSize)
+    itemRows = itemRows + (titleHeight > titleLine and 2 or 1)
     -- Every row's top and height, for scrolling that stops on whole text lines.
     local rows = block.rows or {}
     block.rows = rows
     for index = #rows, 1, -1 do rows[index] = nil end
     rows[1] = { top = 0, height = titleHeight, region = block.title, title = true }
-    local y = titleHeight - spacing
+    local y = titleHeight - (titleLine - titleSize) / 2
     local shown = 0
     for _, entry in ipairs(data.lines) do
         shown = shown + 1
@@ -676,7 +686,7 @@ local function fillBlock(block, data, width, size)
         line.text:SetText(entry.text)
         line.text:ClearAllPoints()
         line.text:SetPoint("TOPLEFT", block, "TOPLEFT", dashWidth, -y)
-        local height = rowHeight(line.text)
+        local height = rowHeight(line.text, size)
         itemRows = itemRows + (height > LINE_H and 2 or 1)
         -- Blizzard clamps a wrapped objective to two lines rather than letting it grow.
         if height == MULTI_LINE_H and not full then line.text:SetHeight(MULTI_LINE_H) else line.text:SetHeight(0) end
@@ -943,7 +953,7 @@ function OT.Refresh()
         for _, data in ipairs(blocks) do
             shown = shown + 1
             local block = acquireBlock(shown)
-            fillBlock(block, data, lineWidth, size)
+            fillBlock(block, data, lineWidth, size, titleFontSize())
             block:ClearAllPoints()
             block:SetPoint("TOPLEFT", content, "TOPLEFT", GUTTER, -y)
             block:Show()
