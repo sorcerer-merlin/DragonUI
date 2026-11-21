@@ -712,11 +712,14 @@ local function refreshWindowHeader(count, wide)
     local path, _, flags = header.text:GetFont()
     header.text:SetFont(path, wide and 14 or 12, flags)
     header.text:SetText(OBJECTIVES_TRACKER_LABEL .. " (" .. count .. ")")
+    -- Centred on the bar itself, not top-aligned to the header row below its top edge.
+    header.text:ClearAllPoints()
+    header.text:SetPoint("LEFT", bg, "LEFT", WINDOW_PAD, 0)
 
     local toggle = header.toggle
     toggle:SetSize(22, 22)
     toggle:ClearAllPoints()
-    toggle:SetPoint("RIGHT", header, "RIGHT", 4, 0)
+    toggle:SetPoint("RIGHT", bg, "RIGHT", -4, 0)
     local name = OT.collapsed and "ExpandButton" or "CollapseButton"
     local function skin(tex, file, blend)
         tex:SetTexture(BLUE_BUTTONS .. file)
@@ -733,6 +736,8 @@ local function refreshHeaderArt(count, width, wide)
     if windowStyle() then return refreshWindowHeader(count, wide) end
     local btnW, btnH = wide and 18 or 13, wide and 19 or 14
 
+    header.text:ClearAllPoints()
+    header.text:SetPoint("TOPLEFT", header, "TOPLEFT", 0, 0)
     header.background:SetVertexColor(1, 1, 1, 1)
     header.background:SetAtlasTexture("QuestTracker-Header", true)
     header.background:SetSize(width, width / 8)

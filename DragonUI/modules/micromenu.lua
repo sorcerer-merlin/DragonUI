@@ -192,8 +192,15 @@ MicromenuAtlas["UI-HUD-MicroMenu-Professions-Disabled"] = {0.75, 1, 0, 0.3203125
 -- SECTION 3: UTILITY FUNCTIONS
 -- ============================================================================
 
+-- The combined bag (Bagster) shows the bag slots in its own window, so the bar stays folded and
+-- its fold chevron goes away; the saved choice is kept for when the combined bag is turned off.
+local function CombinedBagsOn()
+    return addon.IsModuleEnabled and addon:IsModuleEnabled("bagster") or false
+end
+
 -- Database persistence helpers
 local function GetBagCollapseState()
+    if CombinedBagsOn() then return true end
     if addon.db and addon.db.profile and addon.db.profile.micromenu then
         return addon.db.profile.micromenu.bags_collapsed
     end
@@ -2444,6 +2451,7 @@ function addon.RefreshBags()
         local folded = GetBagCollapseState()
         arrow:PaintFold(folded)
         arrow:SetChecked(folded and true or nil)
+        if CombinedBagsOn() then arrow:Hide() else arrow:Show() end
     end
 
     MainMenuMicroButtonMixin:bagbuttons_reposition()
@@ -2489,7 +2497,7 @@ local function ApplyMicromenuSystem()
     foldToggle:SetPushedTexture("")
     foldToggle:SetHighlightTexture("")
     foldToggle:RegisterForClicks("LeftButtonUp")
-    foldToggle:Show()
+    if CombinedBagsOn() then foldToggle:Hide() else foldToggle:Show() end
 
     local foldFaces = {
         foldToggle:GetNormalTexture(), foldToggle:GetPushedTexture(), foldToggle:GetHighlightTexture(),
