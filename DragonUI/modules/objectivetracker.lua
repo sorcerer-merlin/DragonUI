@@ -157,12 +157,42 @@ local function reverseObjective(text)
     return text
 end
 
+local function trackerOption(key)
+    local config = addon.db and addon.db.profile and addon.db.profile.questtracker
+    return config and config[key] == true
+end
+
+-- QuestGuru-style tags: [15D] dungeon, [70R] raid, [10+] elite, [5G3] group of 3, [70P] PvP,
+-- [80H] heroic, [77Y] daily. The tag strings come from QuestInfo.dbc, so match their English names.
+local QUEST_TAGS = {
+    { "heroic", "H" }, { "dungeon", "D" }, { "raid", "R" }, { "pvp", "P" },
+    { "legendary", "L" }, { "escort", "E" }, { "elite", "+" },
+}
+
+local function questTagPrefix(level, questTag, suggestedGroup, isDaily)
+    local tag = ""
+    local lower = questTag and string.lower(questTag) or ""
+    if string.find(lower, "group", 1, true) then
+        tag = "G" .. ((suggestedGroup and suggestedGroup > 0) and suggestedGroup or "")
+    else
+        for _, entry in ipairs(QUEST_TAGS) do
+            if string.find(lower, entry[1], 1, true) then tag = entry[2] break end
+        end
+    end
+    if isDaily then tag = "Y" .. tag end
+    return "[" .. (level or "?") .. tag .. "] "
+end
+
 local function questObjectives(index)
     local lines = {}
+    local keepDone = trackerOption("show_done")
     for i = 1, GetNumQuestLeaderBoards(index) do
         local text, _, finished = GetQuestLogLeaderBoard(i, index)
-        -- A finished objective drops off entirely, same as WatchFrame_DisplayTrackedQuests.
-        if text and not finished then lines[#lines + 1] = { text = reverseObjective(text) } end
+        -- A finished objective drops off entirely, same as WatchFrame_DisplayTrackedQuests, unless
+        -- the player keeps them (shown green with Quest Colours).
+        if text and (keepDone or not finished) then
+            lines[#lines + 1] = { text = reverseObjective(text), state = finished and "done" or nil }
+        end
     end
     local required = GetQuestLogRequiredMoney(index)
     if required and required > 0 then
@@ -178,19 +208,29 @@ local function collectQuests(blocks, counters)
     for watch = 1, GetNumQuestWatches() do
         local index = GetQuestIndexForWatch(watch)
         if index and index > 0 then
-            local title, level, _, _, _, _, isComplete, _, questID = GetQuestLogTitle(index)
+            local title, level, questTag, suggestedGroup, _, _, isComplete, isDaily, questID = GetQuestLogTitle(index)
             local _, item = GetQuestLogSpecialItemInfo(index)
             local objectives = questObjectives(index)
             -- Blizzard treats an objectiveless quest as ready to hand in.
             local failed = isComplete and isComplete < 0
-            local complete = not failed and ((isComplete and isComplete > 0) or #objectives == 0)
+            local unfinished = 0
+            for _, entry in ipairs(objectives) do
+                if entry.state ~= "done" then unfinished = unfinished + 1 end
+            end
+            local complete = not failed and ((isComplete and isComplete > 0) or unfinished == 0)
             if complete then
                 local handIn = GetQuestLogCompletionText(index)
-                objectives = (handIn and handIn ~= "") and { { text = handIn } } or {}
+                objectives = (handIn and handIn ~= "") and { { text = handIn, state = "complete" } } or {}
+            elseif failed and trackerOption("colors") then
+                table.insert(objectives, 1, { text = FAILED, state = "failed" })
+            end
+            if trackerOption("tags") then
+                title = questTagPrefix(level, questTag, suggestedGroup, isDaily) .. (title or "")
             end
             blocks[#blocks + 1] = {
                 kind = "quest", watchIndex = watch, questLogIndex = index, questID = questID,
                 title = title, level = level, complete = complete,
+                titleColor = level and GetQuestDifficultyColor and GetQuestDifficultyColor(level) or nil,
                 lines = objectives, badge = badgeFor(questID, complete, counters),
                 -- Blizzard only builds the item button while the quest is still open.
                 hasItem = item ~= nil and not complete,
@@ -359,8 +399,27 @@ local function onBlockClick(block, button)
 end
 OT.ClickBlock = onBlockClick
 
+-- Quest Colours: objective states, and hover brightens a colour instead of swapping it for white.
+local STATE_COLORS = {
+    done = { 0.2, 0.9, 0.2 },
+    complete = { 0.2, 0.9, 0.2 },
+    failed = { 1, 0.25, 0.25 },
+}
+
+local function brighten(r, g, b)
+    return math.min(1, r + 0.25), math.min(1, g + 0.25), math.min(1, b + 0.25)
+end
+
 local function highlight(block, onEnter)
-    if onEnter then
+    local colors = trackerOption("colors")
+    local tc = colors and block.titleColor
+    if tc then
+        if onEnter then
+            block.title:SetTextColor(brighten(tc.r, tc.g, tc.b))
+        else
+            block.title:SetTextColor(tc.r, tc.g, tc.b)
+        end
+    elseif onEnter then
         block.title:SetTextColor(NORMAL_FONT_COLOR.r, NORMAL_FONT_COLOR.g, NORMAL_FONT_COLOR.b)
     else
         block.title:SetTextColor(TITLE_IDLE[1], TITLE_IDLE[2], TITLE_IDLE[3])
@@ -368,8 +427,14 @@ local function highlight(block, onEnter)
     for _, line in ipairs(block.lines) do
         if line.text:IsShown() then
             local r, g, b
-            if onEnter then
+            local state = colors and line.state and STATE_COLORS[line.state]
+            if state then
+                r, g, b = state[1], state[2], state[3]
+                if onEnter then r, g, b = brighten(r, g, b) end
+            elseif onEnter then
                 r, g, b = HIGHLIGHT_FONT_COLOR.r, HIGHLIGHT_FONT_COLOR.g, HIGHLIGHT_FONT_COLOR.b
+            elseif colors then
+                r, g, b = 0.9, 0.9, 0.9
             else
                 r, g, b = LINE_IDLE[1], LINE_IDLE[2], LINE_IDLE[3]
             end
@@ -629,6 +694,7 @@ local function fillBlock(block, data, width, size, titleSize)
     block.hasItem = data.hasItem
     block.menu, block.onClick, block.ref = data.menu, data.onClick, data.ref
     block.onEnter, block.onLeave = data.onEnter, data.onLeave
+    block.titleColor = data.titleColor
     block.title:SetText(data.title or "")
 
     if data.icon then
@@ -684,6 +750,7 @@ local function fillBlock(block, data, width, size, titleSize)
         line.dash:SetPoint("TOPLEFT", block, "TOPLEFT", 0, -y)
         line.text:SetWidth(width - dashWidth - (itemRows < 2 and ITEM_WIDTH or 0))
         line.text:SetText(entry.text)
+        line.state = entry.state
         line.text:ClearAllPoints()
         line.text:SetPoint("TOPLEFT", block, "TOPLEFT", dashWidth, -y)
         local height = rowHeight(line.text, size)
@@ -1160,6 +1227,8 @@ local function build()
     events:RegisterEvent("TRACKED_ACHIEVEMENT_UPDATE")
     events:RegisterEvent("ZONE_CHANGED_NEW_AREA")
     events:RegisterEvent("PLAYER_MONEY")
+    -- Quest Colours are relative to the player's level.
+    events:RegisterEvent("PLAYER_LEVEL_UP")
     -- Both of these WatchFrame registers too: a loading screen rebuilds the rows, and a resolution
     -- change moves the anchor. PLAYER_LOGIN alone misses every zone-in after the first.
     events:RegisterEvent("PLAYER_ENTERING_WORLD")

@@ -105,6 +105,27 @@ local function BuildQuesttrackerTab(scroll)
         callback = RefreshQT,
     })
 
+    C:AddToggle(section, {
+        label = LO["Quest Colours"],
+        desc = LO["Colour quest titles by difficulty, finished objectives green and failed quests red."],
+        dbPath = "questtracker.colors",
+        callback = RefreshQT,
+    })
+
+    C:AddToggle(section, {
+        label = LO["Quest Tags"],
+        desc = LO["Show level and type before quest titles: [15D] dungeon, [70R] raid, [10+] elite, [5G3] group of 3, [70P] PvP, [80H] heroic, [77Y] daily."],
+        dbPath = "questtracker.tags",
+        callback = RefreshQT,
+    })
+
+    C:AddToggle(section, {
+        label = LO["Show Finished Objectives"],
+        desc = LO["Keep objectives you have finished in the list instead of removing them."],
+        dbPath = "questtracker.show_done",
+        callback = RefreshQT,
+    })
+
     C:AddSlider(section, {
         label = LO["Title Font Size"],
         desc = LO["Font size for quest and achievement titles."],
