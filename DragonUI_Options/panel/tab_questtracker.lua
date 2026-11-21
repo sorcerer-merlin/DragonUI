@@ -178,6 +178,49 @@ local function BuildQuesttrackerTab(scroll)
         callback = RefreshQT,
     })
 
+    -- Sounds: a toggle and a picker per level; picking a sound plays it.
+    C:AddHeading(section, LO["Sounds"])
+    local soundChoices = {
+        quest_complete = LO["Quest Complete (game)"],
+        objective = LO["Objective Update (game)"],
+        quest_added = LO["Quest Accepted (game)"],
+        peon = LO["Peon: Work Complete"],
+        race = LO["My Race's Voice"],
+        auction = LO["Auction Window Open"],
+        map_ping = LO["Map Ping"],
+        simon = LO["Simon Chime"],
+        simon_small = LO["Simon Chime (Small)"],
+        bell = LO["Bell Toll (My Faction)"],
+        war_drums = LO["War Drums"],
+        boat = LO["Boat Docking Bell"],
+    }
+    local function preview(key)
+        local tracker = addon.ObjectiveTracker
+        if tracker and tracker.PlaySoundChoice then tracker.PlaySoundChoice(key) end
+    end
+    local levels = {
+        { key = "progress", label = LO["Objective Progress"], desc = LO["Play a sound when an objective's count goes up (3/8, 4/8...)."] },
+        { key = "objective", label = LO["Objective Complete"], desc = LO["Play a sound when an objective is finished."] },
+        { key = "quest", label = LO["Quest Complete"], desc = LO["Play a sound when a quest is ready to hand in."] },
+    }
+    for _, level in ipairs(levels) do
+        local path = "questtracker.sound_" .. level.key
+        C:AddToggle(section, {
+            label = level.label,
+            desc = level.desc,
+            dbPath = path,
+            callback = function() Panel:SelectTab("questtracker") end,
+        })
+        C:AddDropdown(section, {
+            label = LO["Sound"],
+            dbPath = path .. "_choice",
+            values = soundChoices,
+            width = 220,
+            disabled = function() return C:GetDBValue(path) ~= true end,
+            callback = preview,
+        })
+    end
+
     C:AddHeading(section, LO["Visibility"])
     C:AddVisibilityFadeToggles(section, {
         dbPrefix = "questtracker",

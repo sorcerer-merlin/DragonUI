@@ -1534,6 +1534,158 @@ local function registerEditor()
     })
 end
 
+-- ============================================================================
+-- SOUNDS
+-- ============================================================================
+
+-- Questie's three levels: an objective's count goes up, an objective is finished, the quest can be
+-- handed in. PlaySound takes SoundEntries names, so these are the client's own sounds.
+local SOUND_NAMES = {
+    quest_complete = "QUESTCOMPLETED",          -- iQuestComplete.wav
+    objective = "igBonusBarOpen",               -- iQuestUpdate.wav
+    quest_added = "QUESTADDED",                 -- iQuestActivate.wav
+    peon = "B_PeonBuildingComplete1",           -- "Work complete!"
+    auction = "AuctionWindowOpen",
+    map_ping = "MapPing",
+    simon = "SimonGame_LargeBlueTree",
+    simon_small = "SimonGame_SmallBlueTree",
+    war_drums = "Event_Wardrum_Ogre",
+    boat = "BoatDockingWarning",
+}
+OT.SoundNames = SOUND_NAMES
+
+-- "My race's voice": each race's /congratulate line (EmotesTextSound, emote 26), male then female,
+-- keyed by UnitRace's file name. Generated from Patch-Z/HD base DBCs by
+-- Decompiled Client\quest-banners\gen-race-congrats.js; re-run it when race voices change.
+local RACE_CONGRATS = {
+    Human = { "Human Male Vocal 18 (Congratula", "Human Female Vocal 18 (Congratu" },
+    Orc = { "Orc Male Vocal 18 (Congratulati", "Orc Female Vocal 18 (Congratula" },
+    Dwarf = { "Dwarf Male Vocal 18 (Congratula", "Dwarf Female Vocal 18 (Congratu" },
+    NightElf = { "NightElf Male Vocal 18 (Congrat", "NightElf Female Vocal 18 (Congr" },
+    Scourge = { "Undead Male Vocal 18 (Congratul", "Undead Female Vocal 18 (Congrat" },
+    Tauren = { "Tauren Male Vocal 18 (Congratul", "Tauren Female Vocal 18 (Congrat" },
+    Gnome = { "Gnome Male Vocal 18 (Congratula", "Gnome Female Vocal 18 (Congratu" },
+    Troll = { "Troll Male Vocal 18 (Congratula", "Troll Female Vocal 18 (Congratu" },
+    Goblin = { "Gnome Male Vocal 18 (Congratula", "Gnome Female Vocal 18 (Congratu" },
+    BloodElf = { "BloodElfMaleVocalCongratulate", "BloodElfFemaleVocalCongratulate" },
+    Draenei = { "DraeneiMaleVocalCongratulate", "DraeneiFemaleVocalCongratulate" },
+    FelOrc = { "NightElf Male Vocal 18 (Congrat", "NightElf Female Vocal 18 (Congr" },          -- Void Elf
+    Naga_ = { "Dwarf Male Vocal 18 (Congratula", "Dwarf Female Vocal 18 (Congratu" },           -- Vulpera
+    Broken = { "NightElf Male Vocal 18 (Congrat", "NightElf Female Vocal 18 (Congr" },          -- Nightborne
+    ZandalariTroll = { "Troll Male Vocal 18 (Congratula", "Troll Female Vocal 18 (Congratu" },
+    Worgen = { "TextEmote WoM CONGRATULATE", "TextEmote WoF CONGRATULATE" },
+    Eredar = { "DraeneiMaleVocalCongratulate", "DraeneiFemaleVocalCongratulate" },
+    Taunka = { "DraeneiMaleVocalCongratulate", "DraeneiFemaleVocalCongratulate" },              -- Lightforged
+    NorthrendSkeleton = { "NightElf Male Vocal 18 (Congrat", "NightElf Female Vocal 18 (Congr" }, -- Demon Hunter
+    DarkIronDwarf = { "Dwarf Male Vocal 18 (Congratula", "Dwarf Female Vocal 18 (Congratu" },
+    Vrykul = { "TextEmote GiM CONGRATULATE", "TextEmote GiF CONGRATULATE" },
+}
+
+local function playSoundChoice(key)
+    if not key or key == "none" then return end
+    if key == "race" then
+        local _, file = UnitRace("player")
+        local voice = file and RACE_CONGRATS[file]
+        if voice then PlaySound(UnitSex("player") == 3 and voice[2] or voice[1]) end
+    elseif key == "bell" then
+        PlaySound(UnitFactionGroup("player") == "Alliance" and "BellTollAlliance" or "BellTollHorde")
+    elseif SOUND_NAMES[key] then
+        PlaySound(SOUND_NAMES[key])
+    end
+end
+OT.PlaySoundChoice = playSoundChoice
+
+local function soundConfig()
+    return addon.db and addon.db.profile and addon.db.profile.questtracker
+end
+
+local function playLevel(level)
+    local config = soundConfig()
+    if config and config["sound_" .. level] then playSoundChoice(config["sound_" .. level .. "_choice"]) end
+end
+
+-- Progress and objective sounds wait half a second and play once (the higher level wins), so a pull
+-- of five kills is one sound; a quest finishing plays at once and drops whatever was waiting.
+local LEVELS = { "progress", "objective" }
+local pendingLevel, pendingWait = 0, nil
+local soundTimer = CreateFrame("Frame")
+soundTimer:Hide()
+soundTimer:SetScript("OnUpdate", function(self, elapsed)
+    pendingWait = (pendingWait or 0) - elapsed
+    if pendingWait > 0 then return end
+    local level = pendingLevel
+    pendingLevel, pendingWait = 0, nil
+    self:Hide()
+    if LEVELS[level] then playLevel(LEVELS[level]) end
+end)
+
+local soundState, soundReady = {}, false
+
+-- Every quest in the log against the last scan. A new quest only gets remembered; nothing plays on
+-- the first scan after login.
+local function scanQuestSounds()
+    local config = soundConfig()
+    if not (OT.enabled and config and (config.sound_progress or config.sound_objective or config.sound_quest)) then
+        for id in pairs(soundState) do soundState[id] = nil end
+        soundReady = false
+        return
+    end
+    local seen, questDone, best = {}, false, 0
+    for index = 1, GetNumQuestLogEntries() do
+        local _, _, _, _, isHeader, _, isComplete, _, questID = GetQuestLogTitle(index)
+        if not isHeader and questID then
+            seen[questID] = true
+            local complete = isComplete == 1
+            local objectives = {}
+            for i = 1, GetNumQuestLeaderBoards(index) do
+                local text, _, finished = GetQuestLogLeaderBoard(i, index)
+                local have = tonumber(text and string.match(text, "(%d+)%s*/%s*%d+")) or 0
+                objectives[i] = { have = have, finished = finished and true or false }
+            end
+            local old = soundState[questID]
+            if soundReady and old then
+                if complete and not old.complete then
+                    questDone = true
+                elseif not complete then
+                    for i, now in ipairs(objectives) do
+                        local before = old.objectives[i]
+                        if before then
+                            if now.finished and not before.finished then
+                                best = math.max(best, 2)
+                            elseif now.have > before.have then
+                                best = math.max(best, 1)
+                            end
+                        end
+                    end
+                end
+            end
+            soundState[questID] = { complete = complete, objectives = objectives }
+        end
+    end
+    for id in pairs(soundState) do
+        if not seen[id] then soundState[id] = nil end
+    end
+    soundReady = true
+
+    if questDone and config.sound_quest then
+        pendingLevel, pendingWait = 0, nil
+        soundTimer:Hide()
+        playLevel("quest")
+        return
+    elseif questDone then
+        best = math.max(best, 2)
+    end
+    if best > 0 then
+        pendingLevel = math.max(pendingLevel, best)
+        pendingWait = 0.5
+        soundTimer:Show()
+    end
+end
+
+local soundEvents = CreateFrame("Frame")
+soundEvents:RegisterEvent("QUEST_LOG_UPDATE")
+soundEvents:SetScript("OnEvent", scanQuestSounds)
+
 local boot = CreateFrame("Frame")
 boot:RegisterEvent("PLAYER_LOGIN")
 boot:SetScript("OnEvent", function(self)

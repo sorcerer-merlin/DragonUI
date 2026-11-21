@@ -300,6 +300,13 @@ local defaults = {
             tags = false,        -- QuestGuru-style [level+type] prefix on quest titles
             show_done = false,   -- Keep finished objectives (Blizzard drops them)
             banners = false,     -- Quest marks: yellow/blue "?" when finished, grey "?" for open quests off the map
+            -- Sounds (keys from SOUND_NAMES in objectivetracker.lua, plus "race" and "bell")
+            sound_progress = false,
+            sound_progress_choice = "auction",     -- An objective's count goes up
+            sound_objective = false,
+            sound_objective_choice = "objective",  -- An objective is finished
+            sound_quest = false,
+            sound_quest_choice = "peon",           -- The quest can be handed in
             custom_height = false, -- Off: the tracker runs down to the bags bar or the screen bottom
             height = 400,        -- Cap used when custom_height is on (slider range 150-1000); the rest scrolls
             window = false,      -- Backdrop panel behind the tracker
