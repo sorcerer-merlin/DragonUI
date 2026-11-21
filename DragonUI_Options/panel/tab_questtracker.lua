@@ -40,6 +40,71 @@ local function BuildQuesttrackerTab(scroll)
         end,
     })
 
+    C:AddToggle(section, {
+        label = LO["Window Style"],
+        desc = LO["Draw the tracker on a panel with a border instead of straight over the game world."],
+        dbPath = "questtracker.window",
+        callback = function()
+            RefreshQT()
+            Panel:SelectTab("questtracker")
+        end,
+    })
+
+    C:AddSlider(section, {
+        label = LO["Window Opacity"],
+        desc = LO["How solid the tracker's panel is."],
+        dbPath = "questtracker.window_alpha",
+        min = 0.1, max = 1.0, step = 0.05,
+        width = 200,
+        disabled = function()
+            return C:GetDBValue("questtracker.window") ~= true
+        end,
+        callback = RefreshQT,
+    })
+
+    -- Blizzard's own "Wider Objective Tracker" CVar. Only the CVar: our layout reads it directly, and
+    -- calling WatchFrame_SetWidth from here would run WatchFrame_Update tainted (item buttons, POIs).
+    C:AddToggle(section, {
+        label = LO["Wider Tracker"],
+        desc = LO["Use Blizzard's wider objective tracker (same as Interface Options > Objectives)."],
+        getFunc = function()
+            return GetCVar("watchFrameWidth") == "1"
+        end,
+        setFunc = function(val)
+            SetCVar("watchFrameWidth", val and "1" or "0")
+            RefreshQT()
+        end,
+    })
+
+    C:AddToggle(section, {
+        label = LO["Custom Width"],
+        desc = LO["Set the tracker's width yourself instead of Blizzard's two sizes. A wider tracker fits more on each line, which helps at small heights."],
+        dbPath = "questtracker.custom_width",
+        callback = function()
+            RefreshQT()
+            Panel:SelectTab("questtracker")
+        end,
+    })
+
+    C:AddSlider(section, {
+        label = LO["Width"],
+        desc = LO["Width of the quest tracker's text column."],
+        dbPath = "questtracker.width",
+        min = 150, max = 600, step = 5,
+        width = 200,
+        disabled = function()
+            return C:GetDBValue("questtracker.custom_width") ~= true
+        end,
+        callback = RefreshQT,
+    })
+
+    C:AddToggle(section, {
+        label = LO["Full Word Wrap"],
+        desc = LO["Let long quest titles and objectives wrap onto as many lines as they need, instead of stopping at two."],
+        dbPath = "questtracker.full_wrap",
+        callback = RefreshQT,
+    })
+
     C:AddSlider(section, {
         label = LO["Font Size"],
         desc = LO["Font size for quest tracker text"],
@@ -51,7 +116,7 @@ local function BuildQuesttrackerTab(scroll)
 
     C:AddToggle(section, {
         label = LO["Custom Height"],
-        desc = LO["Limit the tracker to a fixed height. When off, it stops above the bags. Quests that don't fit are hidden until there is room."],
+        desc = LO["Limit the tracker to a fixed height. When off, it stops above the bags. Quests that don't fit scroll with the mouse wheel."],
         getFunc = function()
             return C:GetDBValue("questtracker.custom_height") == true
         end,
@@ -68,7 +133,7 @@ local function BuildQuesttrackerTab(scroll)
         label = LO["Height"],
         desc = LO["Maximum height of the quest tracker."],
         dbPath = "questtracker.height",
-        min = 400, max = 1000, step = 10,
+        min = 150, max = 1000, step = 10,
         width = 200,
         disabled = function()
             return C:GetDBValue("questtracker.custom_height") ~= true

@@ -24,10 +24,22 @@ local BADGE_SIZE, ICON_SIZE = addon.QuestPOI.SIZE, 16
 local BADGE_LIFT = 5
 local BUTTON_INSET = -12
 -- Screen-unit clearances (scale 1), same as NewEra's: off the screen edge, and above the bags bar.
-local SCREEN_MARGIN, BAGS_GAP = 30, 10
+local SCREEN_MARGIN, BAGS_GAP = 30, 4
 -- Below this much room past the header the cap is dropped, so a tracker never shrinks to nothing.
 local MIN_ROOM = 40
-local MIN_CUSTOM_HEIGHT = 400
+local MIN_CUSTOM_HEIGHT = 150
+-- Rows scroll inside a clipped area, so the badges that hang left of the titles get a gutter inside it.
+local GUTTER = math.ceil(BADGE_SIZE) + 2
+-- Window style: padding inside the backdrop; the scroll bar sits in the right-hand padding.
+local WINDOW_PAD = 8
+local SCROLL_STEP = 3 * LINE_H
+local BAR_W = 3
+local WINDOW_BACKDROP = {
+    bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+    edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+    tile = true, tileSize = 16, edgeSize = 16,
+    insets = { left = 4, right = 4, top = 4, bottom = 4 },
+}
 
 -- Measured the way WatchFrame_OnLoad measures it, from a line's own dash at the current font.
 local dashWidth = 10
@@ -39,6 +51,8 @@ local LINE_IDLE = { 0.8, 0.8, 0.8 }
 local QP = addon.QuestPOI
 
 local frame, content, header, measure
+-- content is the scroll child; bar is the thin position indicator beside it.
+local scroll, bar
 local blockPool = {}
 -- `anchor` swallows every drag at FULLSCREEN so the tracker can sit at LOW, under the panels.
 local anchor
@@ -47,7 +61,14 @@ local anchor
 local savePosition, syncFadeHoverFrames
 
 -- The same CVar WatchFrame_SetWidth reads, so the two layouts cannot drift apart.
+-- A custom width overrides the CVar's two sizes; 280+ counts as wide for the header font and button.
 local function trackerMetrics()
+    local config = addon.db and addon.db.profile and addon.db.profile.questtracker
+    local custom = config and config.custom_width and tonumber(config.width)
+    if custom then
+        custom = math.max(150, math.min(custom, 600))
+        return custom, custom - 12, custom >= 280
+    end
     local cvar = GetCVar and GetCVar("watchFrameWidth")
     if cvar and cvar ~= "0" then return 306, 294, true end
     return 204, 192, false
@@ -62,6 +83,17 @@ local function customHeight()
     local config = addon.db and addon.db.profile and addon.db.profile.questtracker
     local height = config and config.custom_height and tonumber(config.height)
     return (height and height >= MIN_CUSTOM_HEIGHT) and height or nil
+end
+
+-- Window style: a backdrop panel behind the tracker instead of text straight over the world.
+local function windowStyle()
+    local config = addon.db and addon.db.profile and addon.db.profile.questtracker
+    return config and config.window == true, (config and tonumber(config.window_alpha)) or 0.75
+end
+
+local function fullWrap()
+    local config = addon.db and addon.db.profile and addon.db.profile.questtracker
+    return config and config.full_wrap == true
 end
 
 local function showHeader()
@@ -613,12 +645,16 @@ local function fillBlock(block, data, width, size)
 
     -- WatchFrame chains its lines with a +FONTSPACING overlap, so a 16px row advances by 14.
     local spacing = (LINE_H - size) / 2
+    -- Blizzard caps a wrapped line at two rows; full wrap (the rows scroll now) lets it grow.
+    local full = fullWrap()
     local function rowHeight(region)
-        return region:GetStringHeight() > LINE_H and MULTI_LINE_H or LINE_H
+        local height = region:GetStringHeight()
+        if full then return math.max(LINE_H, math.ceil(height) + LINE_H - size) end
+        return height > LINE_H and MULTI_LINE_H or LINE_H
     end
 
     local titleHeight = rowHeight(block.title)
-    itemRows = itemRows + (titleHeight == MULTI_LINE_H and 2 or 1)
+    itemRows = itemRows + (titleHeight > LINE_H and 2 or 1)
     local y = titleHeight - spacing
     local shown = 0
     for _, entry in ipairs(data.lines) do
@@ -636,9 +672,9 @@ local function fillBlock(block, data, width, size)
         line.text:ClearAllPoints()
         line.text:SetPoint("TOPLEFT", block, "TOPLEFT", dashWidth, -y)
         local height = rowHeight(line.text)
-        itemRows = itemRows + (height == MULTI_LINE_H and 2 or 1)
+        itemRows = itemRows + (height > LINE_H and 2 or 1)
         -- Blizzard clamps a wrapped objective to two lines rather than letting it grow.
-        if height == MULTI_LINE_H then line.text:SetHeight(MULTI_LINE_H) else line.text:SetHeight(0) end
+        if height == MULTI_LINE_H and not full then line.text:SetHeight(MULTI_LINE_H) else line.text:SetHeight(0) end
         line.dash:Show()
         line.text:Show()
         y = y + height - spacing
@@ -657,9 +693,47 @@ end
 -- HEADER
 -- ============================================================================
 
+local BLUE_BUTTONS = "Interface\\Buttons\\UI-Panel-"
+
+-- Window style: a title bar the full width of the panel, text flush left, the interface's blue
+-- collapse/expand art (Patch-Y) instead of the red atlas.
+local function refreshWindowHeader(count, wide)
+    local bg = header.background
+    bg:SetTexture(1, 1, 1, 1)
+    bg:SetTexCoord(0, 1, 0, 1)
+    bg:SetAlpha(1)
+    bg:SetGradientAlpha("HORIZONTAL", 0.2, 0.4, 0.85, 0.6, 0.2, 0.4, 0.85, 0.08)
+    bg:ClearAllPoints()
+    bg:SetPoint("TOPLEFT", frame, "TOPLEFT", 4, -4)
+    bg:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -4, -4)
+    bg:SetHeight(header:GetHeight() + WINDOW_PAD + HEADER_DROP - 2)
+    if count > 0 and showHeader() then bg:Show() else bg:Hide() end
+
+    local path, _, flags = header.text:GetFont()
+    header.text:SetFont(path, wide and 14 or 12, flags)
+    header.text:SetText(OBJECTIVES_TRACKER_LABEL .. " (" .. count .. ")")
+
+    local toggle = header.toggle
+    toggle:SetSize(22, 22)
+    toggle:ClearAllPoints()
+    toggle:SetPoint("RIGHT", header, "RIGHT", 4, 0)
+    local name = OT.collapsed and "ExpandButton" or "CollapseButton"
+    local function skin(tex, file, blend)
+        tex:SetTexture(BLUE_BUTTONS .. file)
+        tex:SetTexCoord(0, 1, 0, 1)
+        tex:SetAllPoints(toggle)
+        tex:SetBlendMode(blend or "BLEND")
+    end
+    skin(toggle:GetNormalTexture(), name .. "-Up")
+    skin(toggle:GetPushedTexture(), name .. "-Down")
+    skin(toggle:GetHighlightTexture(), "MinimizeButton-Highlight", "ADD")
+end
+
 local function refreshHeaderArt(count, width, wide)
+    if windowStyle() then return refreshWindowHeader(count, wide) end
     local btnW, btnH = wide and 18 or 13, wide and 19 or 14
 
+    header.background:SetVertexColor(1, 1, 1, 1)
     header.background:SetAtlasTexture("QuestTracker-Header", true)
     header.background:SetSize(width, width / 8)
     header.background:SetAlpha(0.9)
@@ -676,6 +750,8 @@ local function refreshHeaderArt(count, width, wide)
     header.text:SetText(OBJECTIVES_TRACKER_LABEL .. " (" .. count .. ")")
 
     header.toggle:SetSize(btnW, btnH)
+    header.toggle:ClearAllPoints()
+    header.toggle:SetPoint("TOPRIGHT", header, "TOPRIGHT", BUTTON_INSET, 1)
     local normal = OT.collapsed and "QuestTracker-Expand" or "QuestTracker-Collapse"
     local pushed = OT.collapsed and "QuestTracker-Expand-Pressed" or "QuestTracker-Collapse-Pressed"
     local function skin(tex, atlas, blend)
@@ -696,23 +772,49 @@ end
 -- LAYOUT
 -- ============================================================================
 
--- DragonUI_BagButtonBar has no rect of its own; the backpack is its tallest button, so its top is the bar's.
+-- The buttons the tracker must stop above: bag bar and micro menu, measured one by one because
+-- DragonUI_BagButtonBar has no rect of its own and collapsing it hides all but the backpack.
+local FLOOR_BUTTONS = {
+    "MainMenuBarBackpackButton", "CharacterBag0Slot", "CharacterBag1Slot", "CharacterBag2Slot",
+    "CharacterBag3Slot", "KeyRingButton", "CharacterMicroButton", "SpellbookMicroButton",
+    "TalentMicroButton", "AchievementMicroButton", "QuestLogMicroButton", "SocialsMicroButton",
+    "PVPMicroButton", "LFDMicroButton", "MainMenuMicroButton", "HelpMicroButton",
+}
+
+-- Only buttons the tracker actually sits above count; elsewhere it runs to the screen margin.
 local function bagsFloor(scale)
-    local bags = MainMenuBarBackpackButton
-    local top = bags and bags:IsVisible() and bags:GetTop()
-    if top then return (top * bags:GetEffectiveScale() + BAGS_GAP) / scale end
+    local left, right = anchor:GetLeft(), anchor:GetRight()
+    if not (left and right) then return end
+    local own = anchor:GetEffectiveScale()
+    left, right = left * own, right * own
+    local top
+    for _, name in ipairs(FLOOR_BUTTONS) do
+        local button = _G[name]
+        if button and button:IsVisible() then
+            local s = button:GetEffectiveScale()
+            local bLeft, bRight, bTop = button:GetLeft(), button:GetRight(), button:GetTop()
+            if bLeft and bRight and bTop and bLeft * s < right and bRight * s > left then
+                top = math.max(top or 0, bTop * s)
+            end
+        end
+    end
+    if top then return (top + BAGS_GAP) / scale end
 end
 
 -- Measured off the edge the anchor pins, which stays put as the tracker grows, so the cut can't flip.
-local function screenRoom(least)
+-- screenOnly: a height the player set is theirs to place; only the screen edge limits it.
+local function screenRoom(least, screenOnly)
     local point, scale, top = anchor:GetPoint(1), anchor:GetEffectiveScale(), UIParent:GetTop()
     if not (point and top and scale and scale > 0) then return end
-    local floor = SCREEN_MARGIN / scale
-    local ceiling = (top * UIParent:GetEffectiveScale() - SCREEN_MARGIN) / scale
+    -- The margin is in UI units (768 to the screen height), ~42 px at 1080p: too much for a frame
+    -- the player is lining up with others, so a custom height may run to the screen edge itself.
+    local margin = screenOnly and 0 or SCREEN_MARGIN
+    local floor = margin / scale
+    local ceiling = (top * UIParent:GetEffectiveScale() - margin) / scale
     if string.find(point, "TOP") then
         local edge = anchor:GetTop()
         if not edge then return end
-        local bags = bagsFloor(scale)
+        local bags = not screenOnly and bagsFloor(scale)
         -- Bags moved up level with the tracker would leave it no room; the screen bottom rules then.
         if bags and bags > floor and edge - bags >= least then floor = bags end
         return edge - floor
@@ -722,6 +824,25 @@ local function screenRoom(least)
     end
     local _, center = anchor:GetCenter()
     return center and 2 * math.min(center - floor, ceiling - center)
+end
+
+-- Clamped to what overflows; the bar only shows when there is something to scroll to.
+function OT.SetScroll(offset)
+    if not scroll then return end
+    local range = OT.scrollRange or 0
+    offset = math.max(0, math.min(offset or 0, range))
+    scroll:UpdateScrollChildRect()
+    scroll:SetVerticalScroll(offset)
+    if range <= 0 then
+        bar:Hide()
+        return
+    end
+    local view, total = OT.viewHeight or 1, OT.contentHeight or 1
+    local thumb = math.max(12, view * view / total)
+    bar.thumb:SetHeight(thumb)
+    bar.thumb:ClearAllPoints()
+    bar.thumb:SetPoint("TOP", bar, "TOP", 0, -(offset / range) * (view - thumb))
+    bar:Show()
 end
 
 function OT.Refresh()
@@ -746,32 +867,51 @@ function OT.Refresh()
     dashWidth = measure:GetStringWidth()
 
     refreshHeaderArt(#blocks, width, wide)
-    local y = HEADER_DROP + header:GetHeight() + HEADER_GAP
 
-    local shown, truncated, avail, reserved = 0, false, nil, nil
+    local window, alpha = windowStyle()
+    local pad = window and WINDOW_PAD or 0
+    if window then
+        frame:SetBackdrop(WINDOW_BACKDROP)
+        frame:SetBackdropColor(0.02, 0.05, 0.12, alpha)
+        frame:SetBackdropBorderColor(0.35, 0.55, 0.9, math.min(1, alpha + 0.2))
+    else
+        frame:SetBackdrop(nil)
+    end
+    -- Lined up with the quest titles, which start past the badge gutter.
+    header:ClearAllPoints()
+    header:SetPoint("TOPLEFT", frame, "TOPLEFT", window and pad or GUTTER, -(pad + HEADER_DROP))
+    header:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -pad, -(pad + HEADER_DROP))
+    -- The scroll area starts BADGE_LIFT above the first title so its badge isn't clipped.
+    local top = pad + HEADER_DROP + header:GetHeight() + HEADER_GAP - BADGE_LIFT
+    local frameW = pad + GUTTER + width + pad
+
+    local shown, y, viewH = 0, BADGE_LIFT, 0
     for index = #timerBlocks, 1, -1 do timerBlocks[index] = nil end
     if not OT.collapsed then
-        local least = y + MIN_ROOM
-        local room, cap = screenRoom(least), customHeight()
-        -- A custom height caps within the screen budget, never past it, and holds the frame that tall.
-        reserved = cap and (room and math.min(cap, room) or cap)
-        avail = reserved or room
-        if avail and avail < least then avail = nil end
+        -- Every entry is laid out; what doesn't fit scrolls instead of being dropped.
         for _, data in ipairs(blocks) do
-            local block = acquireBlock(shown + 1)
-            fillBlock(block, data, lineWidth, size)
-            -- Dropped whole with all after it, as retail does; the loop below hides it and frees its POI.
-            if avail and y + block:GetHeight() > avail then
-                truncated = true
-                break
-            end
             shown = shown + 1
+            local block = acquireBlock(shown)
+            fillBlock(block, data, lineWidth, size)
             block:ClearAllPoints()
-            block:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
+            block:SetPoint("TOPLEFT", content, "TOPLEFT", GUTTER, -y)
             block:Show()
             if data.kind == "timer" then timerBlocks[#timerBlocks + 1] = block end
             y = y + block:GetHeight() + QUEST_GAP
         end
+        y = y - QUEST_GAP
+
+        local least = top + MIN_ROOM
+        local cap = customHeight()
+        local room = screenRoom(least, cap ~= nil)
+        -- A custom height holds the frame that tall, limited only by the screen edge; auto height
+        -- also stops above the bag and micro buttons under it.
+        local reserved = cap and (room and math.min(cap, room) or cap)
+        local avail = reserved or room
+        if avail and avail < least then avail = nil end
+        local viewMax = avail and (avail - top - pad)
+        viewH = viewMax and math.min(y, viewMax) or y
+        if reserved then viewH = math.max(reserved - top - pad, viewH) end
     end
     for index = shown + 1, #blockPool do
         blockPool[index]:Hide()
@@ -781,16 +921,25 @@ function OT.Refresh()
 
     -- The frame itself has to follow the CVar too: leaving it at the narrow width while the header
     -- art and the line budget grew is what pushed the title off to one side in wide mode.
-    content:SetSize(width, math.max(y, 1))
-    local height = math.max(y, header:GetHeight() + HEADER_DROP)
-    if truncated then
-        height = reserved or math.min(height, avail)
-    elseif reserved and reserved > height then
-        height = reserved
+    content:SetSize(GUTTER + width, math.max(y, 1))
+    local height
+    if OT.collapsed then
+        scroll:Hide()
+        bar:Hide()
+        height = pad + HEADER_DROP + header:GetHeight() + pad
+    else
+        scroll:ClearAllPoints()
+        scroll:SetPoint("TOPLEFT", frame, "TOPLEFT", pad, -top)
+        scroll:SetSize(GUTTER + width, math.max(viewH, 1))
+        scroll:Show()
+        OT.scrollRange = math.max(0, y - viewH)
+        OT.viewHeight, OT.contentHeight = viewH, y
+        OT.SetScroll(scroll:GetVerticalScroll())
+        height = top + viewH + pad
     end
-    frame:SetSize(width, height)
+    frame:SetSize(frameW, height)
     -- The anchor is the drag surface, so it has to cover the tracker.
-    anchor:SetSize(width, height)
+    anchor:SetSize(frameW, height)
     syncFadeHoverFrames()
 end
 
@@ -879,9 +1028,27 @@ local function build()
         OT.Refresh()
     end)
 
-    content = CreateFrame("Frame", nil, frame)
-    content:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
+    -- Rows live in a clipped scroll area, so a long list scrolls instead of running off screen.
+    scroll = CreateFrame("ScrollFrame", nil, frame)
+    content = CreateFrame("Frame", nil, scroll)
     content:SetSize(CONTAINER_W, 1)
+    scroll:SetScrollChild(content)
+    scroll:EnableMouseWheel(true)
+    scroll:SetScript("OnMouseWheel", function(self, delta)
+        OT.SetScroll(self:GetVerticalScroll() - delta * SCROLL_STEP)
+    end)
+
+    bar = CreateFrame("Frame", nil, frame)
+    bar:SetWidth(BAR_W)
+    bar:SetPoint("TOPLEFT", scroll, "TOPRIGHT", 2, 0)
+    bar:SetPoint("BOTTOMLEFT", scroll, "BOTTOMRIGHT", 2, 0)
+    bar.track = bar:CreateTexture(nil, "BACKGROUND")
+    bar.track:SetAllPoints(bar)
+    bar.track:SetTexture(1, 1, 1, 0.12)
+    bar.thumb = bar:CreateTexture(nil, "ARTWORK")
+    bar.thumb:SetWidth(BAR_W)
+    bar.thumb:SetTexture(0.45, 0.65, 1, 0.8)
+    bar:Hide()
 
     measure = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     measure:Hide()

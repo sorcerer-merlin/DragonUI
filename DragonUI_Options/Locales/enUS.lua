@@ -980,6 +980,18 @@ L["Font size for quest tracker text"] = true
 L["Custom Height"] = true
 L["Limit the tracker to a fixed height. When off, it stops above the bags. Quests that don't fit are hidden until there is room."] = true
 L["Maximum height of the quest tracker."] = true
+L["Limit the tracker to a fixed height. When off, it stops above the bags. Quests that don't fit scroll with the mouse wheel."] = true
+L["Window Style"] = true
+L["Draw the tracker on a panel with a border instead of straight over the game world."] = true
+L["Window Opacity"] = true
+L["How solid the tracker's panel is."] = true
+L["Wider Tracker"] = true
+L["Use Blizzard's wider objective tracker (same as Interface Options > Objectives)."] = true
+L["Full Word Wrap"] = true
+L["Custom Width"] = true
+L["Set the tracker's width yourself instead of Blizzard's two sizes. A wider tracker fits more on each line, which helps at small heights."] = true
+L["Width of the quest tracker's text column."] = true
+L["Let long quest titles and objectives wrap onto as many lines as they need, instead of stopping at two."] = true
 
 -- ============================================================================
 -- UNIT FRAMES TAB
