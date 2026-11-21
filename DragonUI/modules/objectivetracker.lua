@@ -234,6 +234,7 @@ local function collectQuests(blocks, counters)
                 lines = objectives, badge = badgeFor(questID, complete, counters),
                 -- Blizzard only builds the item button while the quest is still open.
                 hasItem = item ~= nil and not complete,
+                daily = isDaily and true or nil,
             }
         end
     end
@@ -601,7 +602,65 @@ local function afterWatchFrameUpdate()
     end
 end
 
+-- Quest Banners: the client's own quest marks, as over NPCs in the world. A finished quest always gets
+-- the yellow/blue "?" (cells 10/12 of Patch-Y's 8x2 ObjectIcons sheet); an open quest with a number on
+-- the map keeps its number circle (it matches the map and minimap); any other open quest gets the grey
+-- "?" (Patch-Y QuestBannerGrey, made from cell 10).
+local BANNER_SHEET = "Interface\\Minimap\\ObjectIcons"
+local BANNER_GREY = "Interface\\Minimap\\QuestBannerGrey"
+-- The banner's art fills its cell top to bottom, so 20 matches the number ring's visible height.
+local BANNER_SIZE = 20
+
+-- Number circle, borrowed POI and banner share one centre: the middle of the title's first line, in
+-- the badge gutter. Set after the title font, since the line height follows it.
+local function placeMarks(block, titleSize)
+    local y = -(titleSize / 2 + 1)
+    for _, mark in ipairs({ block.badge, block.banner, block.poi }) do
+        if mark then
+            mark:ClearAllPoints()
+            mark:SetPoint("CENTER", block.title, "TOPLEFT", -BADGE_SIZE / 2, y)
+        end
+    end
+end
+
+local function styleBanner(block, data)
+    local banner = block.banner
+    if data.complete then
+        local cell = data.daily and 12 or 10
+        local col, row = cell % 8, math.floor(cell / 8)
+        banner.tex:SetTexture(BANNER_SHEET)
+        banner.tex:SetTexCoord(col / 8, (col + 1) / 8, row / 2, (row + 1) / 2)
+    else
+        banner.tex:SetTexture(BANNER_GREY)
+        banner.tex:SetTexCoord(0, 1, 0, 1)
+    end
+    banner:Show()
+end
+
+-- Our map module when it is on; otherwise Blizzard's own (Mapster and the stock map both answer it).
+local function openMapToQuest(questID)
+    if not questID then return end
+    -- The map is protected, so a closed one stays closed in combat and the click is dropped.
+    if InCombatLockdown() and not WorldMapFrame:IsShown() then return end
+    QP.SetFocus(questID)
+    local worldMap = addon.WorldMap
+    if worldMap and worldMap.OpenToQuest then
+        worldMap.OpenToQuest(questID)
+        if worldMap.FlashQuestPOI then worldMap.FlashQuestPOI(questID) end
+    elseif WorldMap_OpenToQuest then
+        WorldMap_OpenToQuest(questID)
+    end
+end
+
 local function styleBadge(block, data)
+    local onMap = data.badge and data.badge.number
+    if data.kind == "quest" and trackerOption("banners") and (data.complete or not onMap) then
+        releaseBlockPOI(block)
+        block.badge:Hide()
+        styleBanner(block, data)
+        return
+    end
+    block.banner:Hide()
     local poi = block.questID and not ourMapOpen() and findPOI(block.questID)
     if block.poi and block.poi ~= poi then releaseBlockPOI(block) end
     if poi then
@@ -656,6 +715,18 @@ local function acquireBlock(index)
     block.badge:SetScript("OnEnter", function(self) highlight(self:GetParent(), true) end)
     block.badge:SetScript("OnLeave", function(self) highlight(self:GetParent(), false) end)
 
+    -- Quest Banners mode: the quest mark, in the badge's place.
+    block.banner = CreateFrame("Button", nil, block)
+    block.banner:SetSize(BANNER_SIZE, BANNER_SIZE)
+    block.banner:SetPoint("TOPRIGHT", block.title, "TOPLEFT", -3, BADGE_LIFT)
+    block.banner.tex = block.banner:CreateTexture(nil, "ARTWORK")
+    block.banner.tex:SetAllPoints(block.banner)
+    block.banner:RegisterForClicks("LeftButtonUp")
+    block.banner:SetScript("OnClick", function(self) openMapToQuest(self:GetParent().questID) end)
+    block.banner:SetScript("OnEnter", function(self) highlight(self:GetParent(), true) end)
+    block.banner:SetScript("OnLeave", function(self) highlight(self:GetParent(), false) end)
+    block.banner:Hide()
+
     block.icon = block:CreateTexture(nil, "ARTWORK")
     block.icon:SetSize(ICON_SIZE, ICON_SIZE)
     block.icon:SetPoint("RIGHT", block.title, "LEFT", -4, 0)
@@ -701,6 +772,7 @@ local function fillBlock(block, data, width, size, titleSize)
         block.icon:SetTexture(data.icon)
         block.icon:Show()
         block.badge:Hide()
+        block.banner:Hide()
         releaseBlockPOI(block)
     else
         block.icon:Hide()
@@ -712,6 +784,7 @@ local function fillBlock(block, data, width, size, titleSize)
     titleSize = titleSize or size
     local titlePath, _, titleFlags = block.title:GetFont()
     block.title:SetFont(titlePath, titleSize, titleFlags)
+    placeMarks(block, titleSize)
     -- WatchFrame_SetLine narrows an item quest's first two visual rows so they clear the button.
     local itemRows = data.hasItem and 0 or 2
     block.title:SetWidth(itemRows < 2 and width - ITEM_WIDTH or width)
@@ -1347,6 +1420,7 @@ syncFadeHoverFrames = function()
     for _, block in ipairs(blockPool) do
         found[#found + 1] = block
         if block.badge then found[#found + 1] = block.badge end
+        if block.banner then found[#found + 1] = block.banner end
         if block.poi then found[#found + 1] = block.poi end
     end
     for button in pairs(itemOwner) do found[#found + 1] = button end

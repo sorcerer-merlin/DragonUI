@@ -994,6 +994,8 @@ L["Colour quest titles by difficulty, finished objectives green and failed quest
 L["Quest Tags"] = true
 L["Show level and type before quest titles: [15D] dungeon, [70R] raid, [10+] elite, [5G3] group of 3, [70P] PvP, [80H] heroic, [77Y] daily."] = true
 L["Show Finished Objectives"] = true
+L["Quest Banners"] = true
+L["Show the quest marks used over NPCs: yellow ? (blue for dailies) when a quest is ready to hand in, grey ? for open quests that have no number on the current map. Open quests on the map keep their number."] = true
 L["Keep objectives you have finished in the list instead of removing them."] = true
 L["Font size for quest and achievement titles."] = true
 L["Objective Font Size"] = true

@@ -120,6 +120,13 @@ local function BuildQuesttrackerTab(scroll)
     })
 
     C:AddToggle(section, {
+        label = LO["Quest Banners"],
+        desc = LO["Show the quest marks used over NPCs: yellow ? (blue for dailies) when a quest is ready to hand in, grey ? for open quests that have no number on the current map. Open quests on the map keep their number."],
+        dbPath = "questtracker.banners",
+        callback = RefreshQT,
+    })
+
+    C:AddToggle(section, {
         label = LO["Show Finished Objectives"],
         desc = LO["Keep objectives you have finished in the list instead of removing them."],
         dbPath = "questtracker.show_done",
