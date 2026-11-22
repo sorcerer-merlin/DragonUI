@@ -930,6 +930,350 @@ local function refreshHeaderArt(count, width, wide)
 end
 
 -- ============================================================================
+-- AUTO-QUEST POP-UPS
+-- ============================================================================
+
+-- Cata 4.3.4's "Click to complete quest" / "Quest Discovered!" pop-ups, rebuilt from its
+-- WatchFrameAutoQuestPopUpTemplate with its own art and sound (both in Patch-Y). 3.3.5 has no remote
+-- turn-in, so the server drives them over addon whispers with prefix "questpopup" (CONTRACTS):
+--   in:  COMPLETE <questID>[ <title>]   OFFER <questID>[ <title>]   CLEAR <questID>
+--   out: TURNIN <questID>   VIEW <questID>   SYNC (after a loading screen, to get the open ones back)
+-- The server remembers the quest giver and opens its reward / details window on TURNIN / VIEW.
+
+local POPUP_PREFIX = "questpopup"
+local POPUP_PARTS = "Interface\\QuestFrame\\AutoQuest-Parts"
+local POPUP_EDGE_LR = "Interface\\QuestFrame\\AutoQuestToastBorder-LeftRight"
+local POPUP_EDGE_TB = "Interface\\QuestFrame\\AutoQuestToastBorder-TopBot"
+local POPUP_SOUND = "Sound\\Interface\\AutoQuestComplete.ogg"
+local POPUP_BOX_H = 60           -- the template's ScrollChild
+local POPUP_CELL = 72            -- WatchFrameAutoQuest_OnUpdate's height, box plus margins
+local POPUP_TOP = 8              -- box top inside its cell
+local POPUP_ICON_HANG = 30       -- QuestIcon-Large is centred on the box's left edge
+local POPUP_SLIDE = 0.4          -- WatchFrameAutoQuest_SlideIn(frame, 0.4)
+local POPUP_DROP = 20            -- how far above its place a new pop-up starts its slide
+
+-- Texture coordinates of the template's virtual textures (Cata WatchFrame.xml).
+local POPUP_COORDS = {
+    TopLeft = { 0.02539063, 0.05664063, 0.01562500, 0.26562500 },
+    TopRight = { 0.02539063, 0.05664063, 0.29687500, 0.54687500 },
+    BotLeft = { 0.02539063, 0.05664063, 0.57812500, 0.82812500 },
+    BotRight = { 0.06054688, 0.09179688, 0.01562500, 0.26562500 },
+    Exclamation = { 0.13476563, 0.17187500, 0.01562500, 0.53125000 },
+    QuestionMark = { 0.17578125, 0.21289063, 0.01562500, 0.53125000 },
+    WhiteFlash = { 0.21679688, 0.29882813, 0.01562500, 0.67187500 },
+    Large = { 0.30273438, 0.41992188, 0.01562500, 0.95312500 },
+}
+
+-- Cata's GlobalStrings; a locale may override them, a missing key must not reach AceLocale's handler.
+local function popupText(key, fallback)
+    local L = addon.L
+    return (L and rawget(L, key)) or fallback
+end
+
+local popups = {}                -- in arrival order: { questID, kind = "COMPLETE"|"OFFER", title, seen }
+local popupBoxes = {}
+
+local function sendPopup(text)
+    SendAddonMessage(POPUP_PREFIX, text, "WHISPER", UnitName("player"))
+end
+
+local function questLogIndexByID(questID)
+    for index = 1, GetNumQuestLogEntries() do
+        local _, _, _, _, isHeader, _, _, _, id = GetQuestLogTitle(index)
+        if not isHeader and id == questID then return index end
+    end
+end
+
+local function findPopup(questID)
+    for index, popup in ipairs(popups) do
+        if popup.questID == questID then return index, popup end
+    end
+end
+
+local function removePopup(questID)
+    local index = findPopup(questID)
+    if index then table.remove(popups, index) end
+    return index ~= nil
+end
+
+local function partsTexture(parent, layer, key, width, height, blend)
+    local texture = parent:CreateTexture(nil, layer)
+    texture:SetTexture(POPUP_PARTS)
+    texture:SetTexCoord(unpack(POPUP_COORDS[key]))
+    texture:SetSize(width, height)
+    if blend then texture:SetBlendMode(blend) end
+    return texture
+end
+
+-- An alpha pulse up by `peak` and back, hiding its texture when done (the template's Flash groups).
+local function pulse(texture, peak, onDone)
+    local group = texture:CreateAnimationGroup()
+    local up = group:CreateAnimation("Alpha")
+    up:SetChange(peak)
+    up:SetDuration(0.25)
+    up:SetOrder(1)
+    local down = group:CreateAnimation("Alpha")
+    down:SetChange(-peak)
+    down:SetDuration(0.25)
+    down:SetStartDelay(0.05)
+    down:SetOrder(2)
+    group:SetScript("OnFinished", function()
+        texture:Hide()
+        if onDone then onDone() end
+    end)
+    group:SetScript("OnStop", function() texture:Hide() end)
+    return group
+end
+
+local function placePopup(box, slide)
+    local y = box.baseY - (slide or 0)
+    box:ClearAllPoints()
+    box:SetPoint("TOPLEFT", frame, "TOPLEFT", box.baseLeft, y)
+    box:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -box.baseRight, y)
+end
+
+-- WatchFrameAutoQuest_OnUpdate slides the pop-up out of a clip; here it drops into place and fades
+-- in, which needs no relayout per frame. The shine and the icon flash play once it lands.
+local function slideUpdate(box, elapsed)
+    box.slideTime = box.slideTime + elapsed
+    local progress = math.min(1, box.slideTime / POPUP_SLIDE)
+    box:SetAlpha(progress)
+    placePopup(box, -POPUP_DROP * (1 - progress))
+    if progress >= 1 then
+        box:SetScript("OnUpdate", nil)
+        box.shine:SetAlpha(0)
+        box.shine:Show()
+        box.shine.flash:Play()
+        box.iconShine:SetAlpha(0)
+        box.iconShine:Show()
+        box.iconShine.flash:Play()
+    end
+end
+
+local function acquirePopup(index)
+    local box = popupBoxes[index]
+    if box then return box end
+
+    box = CreateFrame("Button", nil, frame)
+    box:SetHeight(POPUP_BOX_H)
+    box:RegisterForClicks("LeftButtonUp")
+
+    local bg = box:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints(box)
+    bg:SetTexture(0, 0, 0, 0.5)
+
+    local corners = {}
+    for key, point in pairs({ TopLeft = { "TOPLEFT", -4, 4 }, TopRight = { "TOPRIGHT", 4, 4 },
+                              BotLeft = { "BOTTOMLEFT", -4, -4 }, BotRight = { "BOTTOMRIGHT", 4, -4 } }) do
+        local corner = partsTexture(box, "BORDER", key, 16, 16)
+        corner:SetPoint(point[1], box, point[1], point[2], point[3])
+        corners[key] = corner
+    end
+    -- The edges are one even line along their length, so stretching them looks the same as Cata's tiling.
+    local function edge(file, l, r, t, b, a1, c1, p1, a2, c2, p2)
+        local texture = box:CreateTexture(nil, "BORDER")
+        texture:SetTexture(file)
+        texture:SetTexCoord(l, r, t, b)
+        texture:SetPoint(a1, corners[c1], p1)
+        texture:SetPoint(a2, corners[c2], p2)
+        return texture
+    end
+    -- Each edge runs along one side of its two corners and keeps the template's 8 px thickness.
+    edge(POPUP_EDGE_LR, 0, 0.5, 0, 1, "TOPLEFT", "TopLeft", "BOTTOMLEFT", "BOTTOMLEFT", "BotLeft", "TOPLEFT"):SetWidth(8)
+    edge(POPUP_EDGE_LR, 0.5, 1, 0, 1, "TOPRIGHT", "TopRight", "BOTTOMRIGHT", "BOTTOMRIGHT", "BotRight", "TOPRIGHT"):SetWidth(8)
+    edge(POPUP_EDGE_TB, 0, 1, 0, 0.5, "TOPLEFT", "TopLeft", "TOPRIGHT", "TOPRIGHT", "TopRight", "TOPLEFT"):SetHeight(8)
+    edge(POPUP_EDGE_TB, 0, 1, 0.5, 1, "BOTTOMLEFT", "BotLeft", "BOTTOMRIGHT", "BOTTOMRIGHT", "BotRight", "BOTTOMLEFT"):SetHeight(8)
+
+    box.iconBg = partsTexture(box, "ARTWORK", "Large", 60, 60)
+    box.iconBg:SetPoint("CENTER", box, "LEFT", 0, 0)
+    box.exclamation = partsTexture(box, "OVERLAY", "Exclamation", 19, 33)
+    box.exclamation:SetPoint("CENTER", box.iconBg, "CENTER", 0.5, 0)
+    box.questionMark = partsTexture(box, "OVERLAY", "QuestionMark", 19, 33)
+    box.questionMark:SetPoint("CENTER", box.iconBg, "CENTER", 0.5, 0)
+
+    box.questName = box:CreateFontString(nil, "ARTWORK", "QuestFont_Large")
+    box.questName:SetTextColor(1, 1, 1)
+    box.topText = box:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+    box.bottomText = box:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+    box.bottomText:SetPoint("BOTTOM", box, "BOTTOM", 0, 4)
+    box.bottomText:SetPoint("LEFT", box.iconBg, "RIGHT", -6, 0)
+    box.bottomText:SetPoint("RIGHT", box, "RIGHT", -8, 0)
+
+    box.shine = box:CreateTexture(nil, "ARTWORK")
+    box.shine:SetTexture(1, 1, 1)
+    box.shine:SetBlendMode("ADD")
+    box.shine:SetPoint("TOPLEFT", box, "TOPLEFT", -1, 1)
+    box.shine:SetPoint("BOTTOMRIGHT", box, "BOTTOMRIGHT", 1, -1)
+    box.shine:Hide()
+    box.shine.flash = pulse(box.shine, 0.4)
+
+    box.iconShine = partsTexture(box, "OVERLAY", "WhiteFlash", 42, 42, "ADD")
+    box.iconShine:SetPoint("CENTER", box.iconBg, "CENTER", 0, 0)
+    box.iconShine:Hide()
+    box.iconShine.flash = pulse(box.iconShine, 0.9, function()
+        if box.kind == "COMPLETE" then box.flash:Show() end
+    end)
+
+    -- A completed quest keeps blinking: the button highlight over the top line and a red icon flash.
+    box.flash = CreateFrame("Frame", nil, box)
+    box.flash:SetAllPoints(box)
+    box.flash:Hide()
+    local highlight = box.flash:CreateTexture(nil, "BORDER")
+    highlight:SetTexture("Interface\\Buttons\\UI-Panel-Button-Highlight")
+    highlight:SetTexCoord(0, 0.625, 0, 0.6875)
+    highlight:SetBlendMode("ADD")
+    highlight:SetPoint("TOPLEFT", box, "TOPLEFT", 14, -2)
+    highlight:SetPoint("TOPRIGHT", box, "TOPRIGHT", -2, -2)
+    highlight:SetHeight(28)
+    local iconFlash = partsTexture(box.flash, "OVERLAY", "WhiteFlash", 42, 42, "ADD")
+    iconFlash:SetPoint("CENTER", box, "LEFT", 0, 0)
+    iconFlash:SetAlpha(0.5)
+    -- Cata blinks red; blue matches Patch-Y's blue highlight band and the rest of the blue UI. A deep blue
+    -- with almost no red, because the flash adds onto the maroon badge and a light blue reads lavender there.
+    iconFlash:SetVertexColor(0.1, 0.4, 1)
+    box.flash:SetScript("OnShow", function(self) UIFrameFlash(self, 0.75, 0.75, -1, nil) end)
+    box.flash:SetScript("OnHide", function(self) UIFrameFlashStop(self) end)
+
+    box:SetScript("OnClick", function(self)
+        if not self.questID then return end
+        sendPopup((self.kind == "OFFER" and "VIEW " or "TURNIN ") .. self.questID)
+        removePopup(self.questID)
+        OT.Refresh()
+    end)
+
+    popupBoxes[index] = box
+    return box
+end
+
+local function fillPopup(box, popup)
+    local logIndex = questLogIndexByID(popup.questID)
+    local title = logIndex and GetQuestLogTitle(logIndex) or popup.title
+    local fresh = box.questID ~= popup.questID
+    local wasOffer = box.kind == "OFFER"
+    box.questID, box.kind = popup.questID, popup.kind
+
+    box.questName:ClearAllPoints()
+    box.topText:ClearAllPoints()
+    if popup.kind == "COMPLETE" then
+        box.questionMark:Show()
+        box.exclamation:Hide()
+        box.topText:SetText(popupText("QUEST_WATCH_POPUP_CLICK_TO_COMPLETE", "Click to complete quest"))
+        box.bottomText:Hide()
+        box.topText:SetPoint("TOP", box, "TOP", 0, -12)
+        box.questName:SetPoint("TOP", box, "TOP", 0, -32)
+        if not fresh and wasOffer then box.flash:Show() end
+    else
+        box.questionMark:Hide()
+        box.exclamation:Show()
+        box.topText:SetText(popupText("QUEST_WATCH_POPUP_QUEST_DISCOVERED", "Quest Discovered!"))
+        box.bottomText:SetText(popupText("QUEST_WATCH_POPUP_CLICK_TO_VIEW", "Click to view quest"))
+        box.bottomText:Show()
+        box.topText:SetPoint("TOP", box, "TOP", 0, -4)
+        box.questName:SetPoint("TOP", box, "TOP", 0, -24)
+        box.flash:Hide()
+    end
+    box.topText:SetPoint("LEFT", box.iconBg, "RIGHT", -6, 0)
+    box.topText:SetPoint("RIGHT", box, "RIGHT", -8, 0)
+    box.questName:SetPoint("LEFT", box.iconBg, "RIGHT", -6, 0)
+    box.questName:SetPoint("RIGHT", box, "RIGHT", -8, 0)
+    box.questName:SetText(title or ("#" .. popup.questID))
+    return fresh
+end
+
+-- Lays the pop-ups out from `top` down and returns the height they take.
+local function layoutPopups(pad, top)
+    local shown = 0
+    for _, popup in ipairs(popups) do
+        shown = shown + 1
+        local box = acquirePopup(shown)
+        local fresh = fillPopup(box, popup)
+        box.baseLeft = pad + POPUP_ICON_HANG
+        -- The corners hang 4 px outside the box; keep them clear of the window border.
+        box.baseRight = pad + 8
+        box.baseY = -(top + (shown - 1) * POPUP_CELL + POPUP_TOP)
+        box:Show()
+        if fresh then
+            box.flash:Hide()
+            box.shine:Hide()
+            box.iconShine:Hide()
+            box.slideTime = 0
+            box:SetAlpha(0)
+            placePopup(box, -POPUP_DROP)
+            box:SetScript("OnUpdate", slideUpdate)
+        elseif not box:GetScript("OnUpdate") then
+            placePopup(box)
+        end
+    end
+    for index = shown + 1, #popupBoxes do
+        local box = popupBoxes[index]
+        box.questID = nil
+        box:SetScript("OnUpdate", nil)
+        box.flash:Hide()
+        box:Hide()
+    end
+    return shown * POPUP_CELL
+end
+
+local function onPopupMessage(prefix, message, _, sender)
+    if prefix ~= POPUP_PREFIX or sender ~= UnitName("player") then return end
+    local command, id, title = message:match("^(%u+)%s*(%d*)%s*(.-)%s*$")
+    local questID = tonumber(id)
+    if not command or not questID then return end
+
+    if command == "CLEAR" then
+        if removePopup(questID) then OT.Refresh() end
+        return
+    end
+    if command ~= "COMPLETE" and command ~= "OFFER" then return end
+
+    local _, popup = findPopup(questID)
+    local isNew = not popup
+    if isNew then
+        popup = { questID = questID }
+        popups[#popups + 1] = popup
+    end
+    local becameComplete = command == "COMPLETE" and popup.kind ~= "COMPLETE"
+    popup.kind = command
+    if title ~= "" then popup.title = title end
+    -- WatchFrameAutoQuest_AddPopUp expands the tracker, and only a completion plays the sound.
+    if isNew or becameComplete then
+        if OT.collapsed then setCollapsed(false) end
+        if command == "COMPLETE" then PlaySoundFile(POPUP_SOUND) end
+    end
+    OT.Refresh()
+end
+
+-- A turned-in or abandoned quest takes its pop-up with it; so does accepting a discovered one.
+local function prunePopups()
+    local changed = false
+    for index = #popups, 1, -1 do
+        local popup = popups[index]
+        local inLog = questLogIndexByID(popup.questID) ~= nil
+        if inLog then popup.seen = true end
+        if (popup.kind == "COMPLETE" and popup.seen and not inLog) or (popup.kind == "OFFER" and inLog) then
+            table.remove(popups, index)
+            changed = true
+        end
+    end
+    if changed then OT.Refresh() end
+end
+
+local popupEvents = CreateFrame("Frame")
+popupEvents:RegisterEvent("CHAT_MSG_ADDON")
+popupEvents:RegisterEvent("QUEST_LOG_UPDATE")
+popupEvents:RegisterEvent("PLAYER_ENTERING_WORLD")
+popupEvents:SetScript("OnEvent", function(_, event, ...)
+    if event == "CHAT_MSG_ADDON" then
+        onPopupMessage(...)
+    elseif event == "QUEST_LOG_UPDATE" then
+        prunePopups()
+    else
+        -- The list lives in memory; after a reload or a loading screen the server sends the open ones again.
+        sendPopup("SYNC")
+    end
+end)
+
+-- ============================================================================
 -- LAYOUT
 -- ============================================================================
 
@@ -1046,7 +1390,8 @@ function OT.Refresh()
 
     -- Nothing tracked means no tracker at all, header included -- WatchFrame hides its own header
     -- the same way once totalObjectives drops to zero.
-    if #blocks == 0 and not OT.editing then
+    -- A pop-up keeps the tracker up on its own, as Cata's does.
+    if #blocks == 0 and not OT.editing and #popups == 0 then
         for _, block in ipairs(blockPool) do block:Hide() end
         frame:Hide()
         return
@@ -1078,6 +1423,9 @@ function OT.Refresh()
     local top = pad + HEADER_DROP + header:GetHeight() + HEADER_GAP - BADGE_LIFT
     -- Window style: the rows start 2 px under the title bar (which ends at 4 + its height).
     if window then top = 4 + header:GetHeight() + WINDOW_PAD + HEADER_DROP - 2 + 2 end
+    -- Pop-ups sit between the header and the rows, the way Cata stacks them at the tracker's top.
+    local popupHeight = layoutPopups(pad, top)
+    top = top + popupHeight
     local frameW = pad + GUTTER + width + pad
 
     -- One rendered line at this size, to count the lines inside a wrapped row.
@@ -1160,6 +1508,7 @@ function OT.Refresh()
         scroll:Hide()
         bar:Hide()
         height = pad + HEADER_DROP + header:GetHeight() + pad
+        if popupHeight > 0 then height = top + pad end
     else
         scroll:ClearAllPoints()
         scroll:SetPoint("TOPLEFT", frame, "TOPLEFT", pad, -top)
