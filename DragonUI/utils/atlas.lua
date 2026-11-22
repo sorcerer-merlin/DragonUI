@@ -678,13 +678,15 @@ local atlasinfo = {
 	['UI-Frame-Metal-CornerTopRightDouble'] = { rui_FrameMetal, 75, 75, 0.595703, 0.888672, 0.001953, 0.294922 },
 
 	-- RedButton maximize/minimize glyphs, on the sheet the close button is cut from.
-	['redbutton-expand'] = { rui_RedButton, 36, 38, 77/256, 113/256, 1/128, 39/128 },
-	['redbutton-expand-pressed'] = { rui_RedButton, 36, 38, 77/256, 113/256, 81/128, 119/128 },
-	['redbutton-expand-disabled'] = { rui_RedButton, 36, 38, 77/256, 113/256, 41/128, 79/128 },
-	['redbutton-condense'] = { rui_RedButton, 36, 38, 1/256, 37/256, 1/128, 39/128 },
-	['redbutton-condense-pressed'] = { rui_RedButton, 36, 38, 1/256, 37/256, 81/128, 119/128 },
-	['redbutton-condense-disabled'] = { rui_RedButton, 36, 38, 1/256, 37/256, 41/128, 79/128 },
-	['redbutton-highlight'] = { rui_RedButton, 36, 38, 115/256, 151/256, 1/128, 39/128 },
+	-- MediEvil Ages: our blue arrows instead (the HD baseline's maximize/minimize art, as on the dressing room),
+	-- cropped like the blue close X in characterpanel/chrome.lua. Used by the spellbook page mode and world map maximize.
+	['redbutton-expand'] = { 'Interface\\Buttons\\UI-Panel-BiggerButton-Up', 36, 38, 0.15, 0.85, 0.15, 0.85 },
+	['redbutton-expand-pressed'] = { 'Interface\\Buttons\\UI-Panel-BiggerButton-Down', 36, 38, 0.15, 0.85, 0.15, 0.85 },
+	['redbutton-expand-disabled'] = { 'Interface\\Buttons\\UI-Panel-BiggerButton-Disabled', 36, 38, 0.15, 0.85, 0.15, 0.85 },
+	['redbutton-condense'] = { 'Interface\\Buttons\\UI-Panel-SmallerButton-Up', 36, 38, 0.15, 0.85, 0.15, 0.85 },
+	['redbutton-condense-pressed'] = { 'Interface\\Buttons\\UI-Panel-SmallerButton-Down', 36, 38, 0.15, 0.85, 0.15, 0.85 },
+	['redbutton-condense-disabled'] = { 'Interface\\Buttons\\UI-Panel-SmallerButton-Disabled', 36, 38, 0.15, 0.85, 0.15, 0.85 },
+	['redbutton-highlight'] = { 'Interface\\Buttons\\UI-Panel-MinimizeButton-Highlight', 36, 38, 0.15, 0.85, 0.15, 0.85 },
 
 	-- Retail's NavBarTemplate (CS_HelpTextures); Home's banner is cropped at runtime for its notch.
 	['_navbar-button-tile'] = { rui_MapNavTile, 128, 30, 0, 1, 0.06250000, 0.12109375, true, false },

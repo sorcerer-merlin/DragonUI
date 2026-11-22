@@ -104,6 +104,9 @@ function addon.SkinRedButton(btn)
         tex:SetTexture(SHEET)
         tex:SetTexCoord(l, r, HL_TOP, HL_BOTTOM)
         tex:SetBlendMode("ADD")
+        -- MediEvil Ages: the sheet's hover glow is red; drain it and tint it our blue (blue UI theme)
+        tex:SetDesaturated(true)
+        tex:SetVertexColor(0.35, 0.65, 1.0)
         tex:Hide()
         if point then tex:SetPoint(point, btn, point, 0, 0) else tex:SetAllPoints(anchor) end
         return tex
