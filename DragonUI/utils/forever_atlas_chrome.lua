@@ -39,10 +39,11 @@ ForeverAtlas["!options_innerframe_edgeright"] = { DIR .. "chrome-options", 40, 8
 ForeverAtlas["_options_innerframe_edgebottom"] = { DIR .. "chrome-options", 8, 168, 272/1024, 280/1024, 4/256, 172/256 }
 ForeverAtlas["_options_innerframe_edgetop"] = { DIR .. "chrome-options", 8, 88, 556/1024, 564/1024, 4/256, 92/256 }
 ForeverAtlas["_options_listexpand_middle"] = { DIR .. "chrome-options", 1, 26, 336/1024, 337/1024, 180/256, 206/256 }
-ForeverAtlas["common-button-dropdown-closed"] = { DIR .. "chrome-options", 22, 22, 790/1024, 812/1024, 180/256, 202/256 }
-ForeverAtlas["common-button-dropdown-closedpressed"] = { DIR .. "chrome-options", 22, 22, 820/1024, 842/1024, 180/256, 202/256 }
-ForeverAtlas["common-button-dropdown-open"] = { DIR .. "chrome-options", 22, 22, 850/1024, 872/1024, 180/256, 202/256 }
-ForeverAtlas["common-button-dropdown-openpressed"] = { DIR .. "chrome-options", 22, 22, 880/1024, 902/1024, 180/256, 202/256 }
+-- MediEvil Ages: the client's +/- buttons (Patch-Y art, blue UI theme) instead of the sheet's red ones
+ForeverAtlas["common-button-dropdown-closed"] = { "Interface\\Buttons\\UI-PlusButton-Up", 22, 22, 0, 1, 0, 1 }
+ForeverAtlas["common-button-dropdown-closedpressed"] = { "Interface\\Buttons\\UI-PlusButton-Down", 22, 22, 0, 1, 0, 1 }
+ForeverAtlas["common-button-dropdown-open"] = { "Interface\\Buttons\\UI-MinusButton-Up", 22, 22, 0, 1, 0, 1 }
+ForeverAtlas["common-button-dropdown-openpressed"] = { "Interface\\Buttons\\UI-MinusButton-Down", 22, 22, 0, 1, 0, 1 }
 ForeverAtlas["options_categoryheader_1"] = { DIR .. "chrome-options", 199, 32, 572/1024, 771/1024, 4/256, 36/256 }
 ForeverAtlas["options_categoryheader_2"] = { DIR .. "chrome-options", 199, 32, 780/1024, 979/1024, 4/256, 36/256 }
 ForeverAtlas["options_categoryheader_3"] = { DIR .. "chrome-options", 199, 32, 4/1024, 203/1024, 180/256, 212/256 }
