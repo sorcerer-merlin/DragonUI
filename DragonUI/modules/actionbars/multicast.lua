@@ -474,7 +474,8 @@ local function SetupShamanMulticast()
     
     -- Register visibility state driver (hide during vehicle)
     if not MulticastModule.stateDrivers.visibility then
-        local visCondition = '[vehicleui] hide; show'
+        -- [overridebar] (MediEvil client): hidden under override spells as under a vehicle.
+        local visCondition = '[vehicleui]' .. (HasOverrideActionBar and '[overridebar]' or '') .. ' hide; show'
         MulticastModule.stateDrivers.visibility = {frame = totembar, state = 'visibility', condition = visCondition}
         RegisterStateDriver(totembar, 'visibility', visCondition)
     end

@@ -65,7 +65,8 @@ local CLASSES_WITH_FORM_BAR = {
     DEATHKNIGHT = true, DRUID = true, PALADIN = true, PRIEST = true,
     ROGUE = true, WARLOCK = true, WARRIOR = true,
 }
-local STANCE_VISIBILITY = CLASSES_WITH_FORM_BAR[class] and '[vehicleui] hide; show' or 'hide'
+-- [overridebar] (MediEvil client): hidden under override spells as under a vehicle.
+local STANCE_VISIBILITY = CLASSES_WITH_FORM_BAR[class] and ('[vehicleui]' .. (HasOverrideActionBar and '[overridebar]' or '') .. ' hide; show') or 'hide'
 local HOLDER_EDGE = 37
 
 -- Module frames (created only when enabled)

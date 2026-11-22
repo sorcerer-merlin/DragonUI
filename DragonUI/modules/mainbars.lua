@@ -3081,6 +3081,8 @@ local function ReassertMainBarShown()
     if InCombatLockdown() then return end
     -- The fade engine's own triggers (combat, hover) can fire mid-vehicle; never undo its Hide().
     if UnitHasVehicleUI and UnitHasVehicleUI("player") then return end
+    -- Same for override spells (MediEvil client): the [overridebar] driver hid the bar and won't fire again.
+    if HasOverrideActionBar and HasOverrideActionBar() then return end
     if addon.MainBar then addon.MainBar:Show() end
     for i = 1, 12 do
         local btn = _G["ActionButton" .. i]

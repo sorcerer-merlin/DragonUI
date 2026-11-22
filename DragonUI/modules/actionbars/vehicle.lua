@@ -25,6 +25,22 @@ local function DressButtonFace(button, face, file, box, blend)
     if blend then art:SetBlendMode(blend) end
 end
 
+-- Override bar (MediEvil client: HasOverrideActionBar() + the [overridebar] macro condition). An override-spells
+-- aura (Life of the Party, the Great Bank Heist tools) puts its spells on the same page 11 a vehicle uses, so the
+-- vehicle art shows them as is, Cata-style: Mechanical skin, buttons only (no vehicle to leave, no gauges).
+-- On a client without the condition the token stays empty and every rule below is the stock [vehicleui] one.
+local OVERRIDE_BAR = HasOverrideActionBar and "[overridebar]" or ""
+local VEHICLE_OR_OVERRIDE = "[vehicleui]" .. OVERRIDE_BAR
+
+-- True while override spells fill the bar without a real vehicle UI.
+local function InOverrideBar()
+    return HasOverrideActionBar ~= nil and HasOverrideActionBar() and not UnitHasVehicleUI("player")
+end
+
+local function UsesVehicleBar()
+    return UnitHasVehicleUI("player") or InOverrideBar()
+end
+
 -- ============================================================================
 -- VEHICLE MODULE FOR DRAGONUI
 -- ============================================================================
@@ -451,7 +467,7 @@ local function updateVehicleButtons()
         local ref = _G[label]
         if ref then vehiclebar:SetFrameRef(label, ref) end
     end
-    ArmStateDriver("vehicleArtVisibility", vehiclebar, "vehicleupdate", ART_TOGGLE_SNIPPET, "[vehicleui] s1; s2")
+    ArmStateDriver("vehicleArtVisibility", vehiclebar, "vehicleupdate", ART_TOGGLE_SNIPPET, VEHICLE_OR_OVERRIDE .. " s1; s2")
 end
 
 local GEARS_SHEET = addon._dir .. "ActionBars\\mechanical2"
@@ -635,7 +651,7 @@ end
 
 -- All six stay Shown for the row, so empties go by alpha; only the icon says a slot is filled.
 local function HideEmptyVehicleButtons()
-    if not UnitHasVehicleUI('player') then return end
+    if not UsesVehicleBar() then return end
 
     local inCombat = InCombatLockdown()
     local anyVisible = false
@@ -706,7 +722,7 @@ end
 -- Restore all vehicle buttons to normal state when exiting vehicle
 local function RestoreVehicleButtons()
     -- Seat swaps fire EXITED while still mounted; restoring there re-lights the empty slots.
-    if UnitHasVehicleUI('player') then return end
+    if UsesVehicleBar() then return end
     local inCombat = InCombatLockdown()
     for index = 1, VEHICLE_MAX_ACTIONBUTTONS do
         local button = _G['VehicleMenuBarActionButton'..index]
@@ -762,11 +778,56 @@ local function ApplyFullVehicleArtLayout()
     VehicleModule.pendingCombatVehicleSetup = false
 end
 
+-- Override bar: the vehicle art with the Mechanical skin and buttons only. Leave, gauges and pitch belong to a
+-- vehicle, and these are all insecure widgets, so hiding them is fine in combat too.
+local OVERRIDE_HIDDEN = {
+    "VehicleMenuBarLeaveButton", "VehicleMenuBarHealthBar", "VehicleMenuBarPowerBar",
+    "VehicleMenuBarPitchUpButton", "VehicleMenuBarPitchDownButton", "VehicleMenuBarPitchSlider",
+}
+
+local function SetVehicleExtrasShown(shown)
+    for _, name in ipairs(OVERRIDE_HIDDEN) do
+        local region = _G[name]
+        if region then
+            if shown then region:Show() else region:Hide() end
+        end
+    end
+end
+
+-- Runs on every bonus bar change; the [overridebar] drivers already show the art and hide the bars securely.
+local function ApplyOverrideBarLayout()
+    if not vehiclebar then return end
+    if InOverrideBar() then
+        ApplyVehicleSkin(VEHICLE_SKINS.mechanical)
+        SetVehicleExtrasShown(false)
+        if not InCombatLockdown() then
+            positionVehicleButtons()
+            if addon.StyleVehicleButtons then addon.StyleVehicleButtons() end
+        elseif addon.StyleVehicleButtons then
+            pcall(addon.StyleVehicleButtons, true)
+        end
+        HideEmptyVehicleButtons()
+        VehicleModule.inOverrideBar = true
+    elseif VehicleModule.inOverrideBar then
+        -- Back to normal (or straight into a real vehicle): the vehicle gets its leave button and gauges back.
+        VehicleModule.inOverrideBar = nil
+        SetVehicleExtrasShown(true)
+        RestoreVehicleButtons()
+    end
+end
+
 local function OnVehicleEvent(self, event, ...)
     local unit = ...
     -- These fire for every unit in range; a stray copy re-runs the player's whole layout.
     if (event == 'UNIT_ENTERED_VEHICLE' or event == 'UNIT_EXITED_VEHICLE') and unit ~= 'player' then
         return
+    end
+    if event == 'UPDATE_BONUS_ACTIONBAR' or event == 'PLAYER_ENTERING_WORLD' then
+        ApplyOverrideBarLayout()
+        return
+    end
+    if event == 'UNIT_ENTERED_VEHICLE' and VehicleModule.inOverrideBar then
+        ApplyOverrideBarLayout()
     end
     if event == 'UNIT_ENTERED_VEHICLE' then
         if InCombatLockdown() then
@@ -820,13 +881,16 @@ local function OnVehicleEvent(self, event, ...)
         VehicleModule.pendingCombatVehicleSetup = false
     elseif event == 'ACTIONBAR_UPDATE_STATE' or event == 'ACTIONBAR_SLOT_CHANGED' then
         -- Fires when vehicle action slots are populated/changed.
-        if UnitHasVehicleUI('player') then
+        if UsesVehicleBar() then
             HideEmptyVehicleButtons()
         end
     elseif event == 'UNIT_DISPLAYPOWER' then
         UnitFrameManaBar_Update(VehicleMenuBarPowerBar, 'vehicle')
     elseif event == 'PLAYER_REGEN_ENABLED' then
         -- Combat ended: if we deferred vehicle art setup, apply it now
+        if InOverrideBar() then
+            ApplyOverrideBarLayout()
+        end
         if VehicleModule.pendingCombatVehicleSetup and UnitHasVehicleUI('player') then
             ApplyFullVehicleArtLayout()
         elseif VehicleModule.pendingCombatVehicleSetup then
@@ -858,7 +922,7 @@ end
 local function HookSecondaryBarRehide()
     if VehicleModule.hooks.multiActionBarUpdate or not MultiActionBar_Update then return end
     hooksecurefunc('MultiActionBar_Update', function()
-        if not UnitHasVehicleUI('player') or InCombatLockdown() then return end
+        if not UsesVehicleBar() or InCombatLockdown() then return end
         HideSecondaryBars()
     end)
     VehicleModule.hooks.multiActionBarUpdate = true
@@ -869,7 +933,7 @@ local function SecondaryBarVisibility(setting)
     if addon.IsSecondaryBarEnabled and not addon.IsSecondaryBarEnabled(setting) then
         return 'hide'
     end
-    return '[vehicleui] hide; show'
+    return VEHICLE_OR_OVERRIDE .. ' hide; show'
 end
 
 local function SetupVehicleBarHiding(hideMainBar)
@@ -882,7 +946,7 @@ local function SetupVehicleBarHiding(hideMainBar)
     --    Uses custom state name 'vehicleupdate' with secure snippet (NOT
     --    'visibility') to avoid conflicts with other state drivers on DragonUI_MainActionBar.
     if hideMainBar and not VehicleModule.stateDrivers.mainBarVehicle then
-        ArmStateDriver("mainBarVehicle", mainBar, "vehicleupdate", MAINBAR_TOGGLE_SNIPPET, "[vehicleui] 1; 2")
+        ArmStateDriver("mainBarVehicle", mainBar, "vehicleupdate", MAINBAR_TOGGLE_SNIPPET, VEHICLE_OR_OVERRIDE .. " 1; 2")
     end
 
     -- 2) Secondary bars: one 'visibility' driver per bar owns its Show/Hide, including turned-off bars.
@@ -1057,6 +1121,9 @@ local function ApplyVehicleSystem()
             'ACTIONBAR_UPDATE_STATE',
             'ACTIONBAR_SLOT_CHANGED',
             'PLAYER_REGEN_ENABLED',
+            -- An override-spells aura starting or ending changes the bonus bar offset.
+            'UPDATE_BONUS_ACTIONBAR',
+            'PLAYER_ENTERING_WORLD',
         }
         for _, event in ipairs(artEvents) do
             vehiclebar:RegisterEvent(event)
@@ -1097,6 +1164,12 @@ local function ApplyVehicleSystem()
                 pcall(UnitFrameManaBar_Update, VehicleMenuBarPowerBar, 'vehicle')
             end
             -- Loading-time MultiActionBar_Update re-Shows them after the state driver has hidden them.
+            if not InCombatLockdown() then
+                HideSecondaryBars()
+            end
+        elseif InOverrideBar() then
+            -- Same after a /reload with override spells up.
+            ApplyOverrideBarLayout()
             if not InCombatLockdown() then
                 HideSecondaryBars()
             end

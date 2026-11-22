@@ -1709,7 +1709,8 @@ function BarProto:SetupVehicleVisibility()
     end
 
     if IsVehicleArtStyle() then
-        RegisterStateDriver(self.container, "visibility", "[vehicleui] hide; show")
+        -- [overridebar] (MediEvil client): override spells take the vehicle art too, so the bar steps aside the same way.
+        RegisterStateDriver(self.container, "visibility", "[vehicleui]" .. (HasOverrideActionBar and "[overridebar]" or "") .. " hide; show")
     else
         UnregisterStateDriver(self.container, "visibility")
         if not (addon.EditorMode and addon.EditorMode:IsActive()) then
