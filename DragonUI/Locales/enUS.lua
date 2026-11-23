@@ -697,6 +697,7 @@ L["Show Quest Log"] = true
 L["Hide Quest Log"] = true
 L["Show Landmarks"] = true
 L["Show Undiscovered Areas"] = true
+L["Clear Fog"] = true
 L["No quests on this map."] = true
 L["Untrack"] = true
 L["Abandon"] = true

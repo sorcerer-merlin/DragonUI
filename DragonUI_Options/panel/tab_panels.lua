@@ -376,6 +376,20 @@ local function BuildWorldMapSubTab(scroll)
     })
 
     C:AddToggle(mapSection, {
+        label = LO["Clear Fog"],
+        desc = LO["Draw undiscovered areas in full colour, as if already explored."],
+        getFunc = function() return GetModuleField("worldmap", "fogClear") ~= false end,
+        setFunc = function(val)
+            EnsureModuleTable("worldmap").fogClear = val
+            if addon.RefreshWorldMapSystem then addon.RefreshWorldMapSystem() end
+        end,
+        disabled = function()
+            return not IsEnabled("worldmap") or GetModuleField("worldmap", "fog") == false
+        end,
+        requiresReload = false,
+    })
+
+    C:AddToggle(mapSection, {
         label = LO["Show Dungeon Entrances"],
         desc = LO["Show dungeon and raid entrance pins on zone maps."],
         getFunc = function() return GetModuleField("worldmap", "entrances") ~= false end,

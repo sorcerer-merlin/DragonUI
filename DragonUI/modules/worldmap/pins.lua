@@ -474,6 +474,7 @@ local function filterEntries()
     end
     toggle(L["Show Landmarks"], "landmarks", restyleLandmarks)
     toggle(L["Show Undiscovered Areas"], "fog", WM.RefreshFog)
+    toggle(L["Clear Fog"], "fogClear", WM.RefreshFog)
     toggle(L["Show Dungeon Entrances"], "entrances", WM.RefreshMapPins)
     toggle(L["Show Graveyards"], "graveyards", WM.RefreshMapPins)
     toggle(L["Show Flight Points"], "flightPoints", WM.RefreshMapPins)

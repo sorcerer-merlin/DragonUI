@@ -1447,6 +1447,7 @@ local defaults = {
                 objectives = true, -- The objective lines under each quest title in the side panel
                 landmarks = true, -- The client's own landmark pins (battlefield objectives) shown on the map
                 fog = true, -- Undiscovered areas drawn dimmed instead of hidden
+                fogClear = true, -- Undiscovered areas drawn in full colour, as if explored (Mapster's Clear Fog)
                 entrances = true, -- Dungeon and raid entrance pins on zone maps
                 graveyards = true, -- Graveyard pins on zone maps
                 flightPoints = true, -- Flight master pins on zone maps

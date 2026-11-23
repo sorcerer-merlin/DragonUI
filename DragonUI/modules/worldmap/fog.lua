@@ -6,18 +6,21 @@ local WM = addon.WorldMap
 -- Undiscovered subzones dimmed under the client's overlays; fogdata.lua lists every one it ships.
 
 local TINT = { 0.55, 0.55, 0.55, 0.6 }
+-- Clear fog (Mapster's FogClear): the same art untinted, so the map reads as fully explored.
+local CLEAR = { 1, 1, 1, 1 }
 local TILE = 256
 
 local pool = {}
+local tint = TINT
 
 local function acquire(index)
     local tex = pool[index]
     if not tex then
         tex = WorldMapDetailFrame:CreateTexture(nil, "BORDER")
-        tex:SetVertexColor(TINT[1], TINT[2], TINT[3])
-        tex:SetAlpha(TINT[4])
         pool[index] = tex
     end
+    tex:SetVertexColor(tint[1], tint[2], tint[3])
+    tex:SetAlpha(tint[4])
     return tex
 end
 
@@ -63,6 +66,7 @@ function WM.RefreshFog()
     local count = 0
     local mapFile = GetMapInfo()
     local overlays = WM:Config().fog ~= false and mapFile and WM.OnTerrainFloor() and WM.FogData[mapFile]
+    tint = WM:Config().fogClear ~= false and CLEAR or TINT
     if overlays then
         local prefix = "Interface\\WorldMap\\" .. mapFile .. "\\"
         for name, id in pairs(overlays) do
