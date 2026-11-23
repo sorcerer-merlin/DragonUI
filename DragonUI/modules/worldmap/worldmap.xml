@@ -7,6 +7,7 @@
     <Script file="questlog.lua"/>
     <Script file="questdetail.lua"/>
     <Script file="fogdata.lua"/>
+    <Script file="fogdata_medievil.lua"/>
     <Script file="fog.lua"/>
     <Script file="entrancedata.lua"/>
     <Script file="graveyarddata.lua"/>
