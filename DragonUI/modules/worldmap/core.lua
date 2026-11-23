@@ -285,6 +285,11 @@ end
 local function buildChrome()
     local f = WorldMapFrame
 
+    -- The canvas stays MEDIUM under the HIGH chrome, so it has to rise like any other window:
+    -- otherwise the action bars and toplevel addon frames in MEDIUM draw over the map.
+    f:SetToplevel(true)
+    f:HookScript("OnShow", f.Raise)
+
     -- The stone sits at the map's own level so the detail frame draws over it.
     local ground = CreateFrame("Frame", "DragonUIWorldMapGround", f)
     ground:SetFrameLevel(f:GetFrameLevel())
