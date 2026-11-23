@@ -315,6 +315,15 @@ local function buildChrome()
     spacer:EnableMouse(true)
     WM.spacer = spacer
 
+    -- The ground stays at the map's MEDIUM strata, so a toplevel MEDIUM frame (Zygor's viewer)
+    -- rises between it and this HIGH chrome. Stone in HIGH under the band keeps it covered.
+    local bandRock = border:CreateTexture(nil, "BACKGROUND", nil, -8)
+    bandRock:SetTexture(ROCK, "REPEAT", "REPEAT")
+    bandRock:SetHorizTile(true)
+    bandRock:SetVertTile(true)
+    bandRock:SetPoint("TOPLEFT", spacer, "TOPLEFT", 0, -21)
+    bandRock:SetPoint("BOTTOMRIGHT", spacer, "BOTTOMRIGHT")
+
     local separator = border:CreateTexture(nil, "BACKGROUND", nil, -5)
     separator:SetAtlasTexture("_UI-Frame-InnerTopTile")
     separator:SetHeight(3)

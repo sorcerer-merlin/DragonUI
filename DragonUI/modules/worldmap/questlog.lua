@@ -983,6 +983,13 @@ local function buildPanel()
     end)
     -- Stops inside the gold line so no paper shows past it; the scrollbar stays out on the stone.
     local paper = RING_OUTSET - TOME_INSET
+    -- The map's own stone is MEDIUM strata; a toplevel MEDIUM frame can rise over it, so the
+    -- panel carries its own stone in HIGH under the band, the paper and the scrollbar lane.
+    local rock = panel:CreateTexture(nil, "BACKGROUND", nil, -8)
+    rock:SetTexture(addon._dir .. "UI\\ui-background-rock", "REPEAT", "REPEAT")
+    rock:SetHorizTile(true)
+    rock:SetVertTile(true)
+    rock:SetAllPoints(panel)
     local tome = panel:CreateTexture(nil, "BACKGROUND")
     tome:SetAtlasTexture("questlog-main-background")
     tome:SetPoint("TOPLEFT", list, "TOPLEFT", -paper, paper)
