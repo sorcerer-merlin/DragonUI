@@ -737,10 +737,18 @@ local function acquireBlock(index)
     block:SetScript("OnEnter", function(self)
         highlight(self, true)
         if self.onEnter then self.onEnter(self) end
+        -- MediEvil Ages: quest ID tooltip (client setting showQuestIDs, Patch-Y FrameXML/QuestIDs.lua)
+        if self.kind == "quest" and self.questID and MediEvil_AddQuestIDLine and MediEvil_QuestIDsShown() then
+            local index = self.watchIndex and GetQuestIndexForWatch(self.watchIndex)
+            GameTooltip:SetOwner(self, "ANCHOR_CURSOR")
+            GameTooltip:SetText((index and GetQuestLogTitle(index)) or "")
+            MediEvil_AddQuestIDLine(GameTooltip, self.questID)
+        end
     end)
     block:SetScript("OnLeave", function(self)
         highlight(self, false)
         if self.onLeave then self.onLeave(self) end
+        if GameTooltip:GetOwner() == self then GameTooltip:Hide() end
     end)
     blockPool[index] = block
     return block

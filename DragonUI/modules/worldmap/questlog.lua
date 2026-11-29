@@ -677,8 +677,19 @@ local function acquireRow(index)
         selectOnMap(self)
         if WM.ShowQuestDetail then WM.ShowQuestDetail(self._index) end
     end)
-    row:SetScript("OnEnter", function(self) hoverRow(self, true) end)
-    row:SetScript("OnLeave", function(self) hoverRow(self, false) end)
+    row:SetScript("OnEnter", function(self)
+        hoverRow(self, true)
+        -- MediEvil Ages: quest ID tooltip (client setting showQuestIDs, Patch-Y FrameXML/QuestIDs.lua)
+        if self._questID and self._questID > 0 and MediEvil_AddQuestIDLine and MediEvil_QuestIDsShown() then
+            GameTooltip:SetOwner(self, "ANCHOR_CURSOR")
+            GameTooltip:SetText(self.title:GetText() or "")
+            MediEvil_AddQuestIDLine(GameTooltip, self._questID)
+        end
+    end)
+    row:SetScript("OnLeave", function(self)
+        hoverRow(self, false)
+        if GameTooltip:GetOwner() == self then GameTooltip:Hide() end
+    end)
     rowPool[index] = row
     return row
 end
