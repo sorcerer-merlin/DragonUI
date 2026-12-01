@@ -463,6 +463,8 @@ end
 function CopyMode.Open(chatFrame)
     if not chatFrame then return end
     local f = CopyMode.frame or CreateOverlay()
+    -- A folded Tracker Window opens first, so the alpha saved below is the visible one.
+    if addon.ChatTrackerRestore then addon.ChatTrackerRestore(chatFrame) end
     -- The real chat text showed through the overlay as doubled "ghost" lines; hide it while copying.
     RestoreChatText()
     CopyMode.hiddenFrame, CopyMode.hiddenAlpha = chatFrame, chatFrame:GetAlpha()
@@ -759,6 +761,7 @@ local function UpdateBar(cf)
     local panel = cf.DragonUITrackerPanel
     if not (panel and panel:IsShown()) then return end
     local bar = panel.bar
+    if cf.DragonUIMinimized then bar:Hide() return end
     local total = cf:GetNumMessages() or 0
     local shown = cf:GetNumLinesDisplayed() or 0
     if total == 0 or total <= shown then bar:Hide() return end
@@ -770,6 +773,47 @@ local function UpdateBar(cf)
     bar:SetPoint("BOTTOMRIGHT", cf, "BOTTOMRIGHT", PANEL_SIDE - 4 - 1, (viewH - h) * frac)
     bar:SetHeight(h)
     bar:Show()
+end
+
+-- Minimize (step 3): the window folds to its title bar. Docked windows fold together (one window to the eye);
+-- an undocked one on its own. Remembered in the shared DragonUI profile, like the tracker's collapse.
+local BLUE_BUTTONS = "Interface\\Buttons\\UI-Panel-"
+local SetMinimized -- defined after LayoutPanel; the button's OnClick needs it
+
+local function GroupKey(cf)
+    return cf.isDocked and "dock" or cf:GetName()
+end
+
+local function MinStore()
+    local p = addon.db and addon.db.profile
+    local c = p and p.modules and p.modules.chatmods
+    if not c then return {} end
+    c.trackerMinimized = c.trackerMinimized or {}
+    return c.trackerMinimized
+end
+
+local function IsMinimized(cf)
+    return Tracker.on and MinStore()[GroupKey(cf)] == true
+end
+
+local function GroupFrames(cf)
+    if cf.isDocked and GENERAL_CHAT_DOCK and GENERAL_CHAT_DOCK.DOCKED_CHAT_FRAMES then
+        return GENERAL_CHAT_DOCK.DOCKED_CHAT_FRAMES
+    end
+    return { cf }
+end
+
+local function SkinMinButton(button, minimized)
+    local name = minimized and "ExpandButton" or "CollapseButton"
+    local function skin(tex, file, blend)
+        tex:SetTexture(BLUE_BUTTONS .. file)
+        tex:SetTexCoord(0, 1, 0, 1)
+        tex:SetAllPoints(button)
+        tex:SetBlendMode(blend or "BLEND")
+    end
+    skin(button:GetNormalTexture(), name .. "-Up")
+    skin(button:GetPushedTexture(), name .. "-Down")
+    skin(button:GetHighlightTexture(), "MinimizeButton-Highlight", "ADD")
 end
 
 local function EnsurePanel(cf)
@@ -798,19 +842,45 @@ local function EnsurePanel(cf)
     bar:Hide()
     panel.bar = bar
 
+    -- The tracker's collapse/expand button, same art and size, at the bar's right end. LOW strata like the tabs so
+    -- the dock (which sits over the bar) can't swallow its clicks.
+    local min = CreateFrame("Button", nil, panel)
+    min:SetFrameStrata("LOW")
+    min:SetFrameLevel(20)
+    min:SetSize(22, 22)
+    min:SetPoint("RIGHT", title, "RIGHT", -4, 0)
+    min:SetNormalTexture(BLUE_BUTTONS .. "CollapseButton-Up")
+    min:SetPushedTexture(BLUE_BUTTONS .. "CollapseButton-Down")
+    min:SetHighlightTexture(BLUE_BUTTONS .. "MinimizeButton-Highlight")
+    min:SetScript("OnClick", function() SetMinimized(cf, not IsMinimized(cf)) end)
+    panel.min = min
+
     cf.DragonUITrackerPanel = panel
     -- Hooked once; they only act while the panel is shown.
     cf:HookScript("OnMessageScrollChanged", UpdateBar)
     cf:HookScript("OnSizeChanged", UpdateBar)
     cf:HookScript("OnShow", function(self)
+        -- Folded: Blizzard's dock re-shows the selected window on every tab update; it stays hidden.
+        if self.DragonUIMinimized then self:Hide() return end
         if Tracker.on then
             panel:Show()
             if Tracker.layout then Tracker.layout(self) end -- re-measure the tab text now it's laid out
         end
         UpdateBar(self)
     end)
-    cf:HookScript("OnHide", function() panel:Hide() end)
-    hooksecurefunc(cf, "AddMessage", UpdateBar)
+    -- A folded window's panel stays up as its title bar.
+    cf:HookScript("OnHide", function(self)
+        if not self.DragonUIMinimized then panel:Hide() end
+    end)
+    hooksecurefunc(cf, "AddMessage", function(self)
+        UpdateBar(self)
+        -- Folded windows still count as shown, so Blizzard never flashes them; flash the tab here (not the combat
+        -- log, which would never stop).
+        if self.DragonUIMinimized and FCF_StartAlertFlash and not (IsCombatLog and IsCombatLog(self)) then
+            local tab = _G[self:GetName() .. "Tab"]
+            if tab and not tab.alerting then FCF_StartAlertFlash(self) end
+        end
+    end)
     return panel
 end
 
@@ -821,14 +891,73 @@ local function LayoutPanel(cf)
     panel.title:SetHeight(barH)
     panel:ClearAllPoints()
     -- The bar is centred on the tab text; the backdrop's 4 px inset sits above it.
-    panel:SetPoint("TOPLEFT", cf, "TOPLEFT", -PANEL_SIDE, mid + barH / 2 + 4)
-    panel:SetPoint("BOTTOMRIGHT", cf, "BOTTOMRIGHT", PANEL_SIDE, -PANEL_BOTTOM)
+    local top = mid + barH / 2 + 4
+    panel:SetPoint("TOPLEFT", cf, "TOPLEFT", -PANEL_SIDE, top)
+    if cf.DragonUIMinimized then
+        -- Folded: just the title bar (backdrop insets above and below it).
+        panel:SetPoint("TOPRIGHT", cf, "TOPRIGHT", PANEL_SIDE, top)
+        panel:SetHeight(barH + 8)
+    else
+        panel:SetPoint("BOTTOMRIGHT", cf, "BOTTOMRIGHT", PANEL_SIDE, -PANEL_BOTTOM)
+    end
+    SkinMinButton(panel.min, cf.DragonUIMinimized)
     local alpha = TrackerAlpha()
     panel:SetBackdropColor(0.02, 0.05, 0.12, alpha)
     panel:SetBackdropBorderColor(0.35, 0.55, 0.9, math.min(1, alpha + 0.2))
-    -- Docked windows that aren't selected are hidden; their panel waits for the frame's OnShow.
-    if cf:IsShown() then panel:Show() else panel:Hide() end
+    -- Docked windows that aren't selected are hidden; their panel waits for the frame's OnShow. A folded window's
+    -- frame is hidden too, but the one that was showing keeps its panel as the title bar.
+    if cf:IsShown() or (cf.DragonUIMinimized and cf.DragonUIMinWasShown) then panel:Show() else panel:Hide() end
     UpdateBar(cf)
+end
+
+-- Folding HIDES the chat frames (alpha 0 left inline icons such as the Blizzard tag on screen); the panel isn't their
+-- child, so it stays up as the title bar of the one that was showing. Their OnShow hook keeps Blizzard from showing
+-- them again while folded (it re-shows the selected window whenever the tabs update). Frame sizes don't change,
+-- so the saved layout is untouched.
+local function ApplyFrameMin(cf)
+    local min = IsMinimized(cf)
+    if min ~= (cf.DragonUIMinimized or false) then
+        if min then
+            cf.DragonUIMinWasShown = cf:IsShown() or nil -- its panel stays up as the folded title bar
+            cf.DragonUIMinimized = true
+            cf:Hide()
+            -- The combat log's filter bar is parented to its TAB (Blizzard_CombatLog), so hiding the frame alone
+            -- relies on Blizzard's OnHide; hide it directly too. Blizzard's OnShow brings it back on reopen.
+            local quick = _G.CombatLogQuickButtonFrame_Custom
+            if quick and IsCombatLog and IsCombatLog(cf) then quick:Hide() end
+        else
+            local show = cf.DragonUIMinWasShown
+            cf.DragonUIMinimized, cf.DragonUIMinWasShown = nil, nil
+            -- Docked frames are shown by the dock (selected one only), after the whole group is cleared.
+            if show and not cf.isDocked then cf:Show() end
+        end
+    end
+    if Tracker.on and cf.DragonUITrackerPanel then LayoutPanel(cf) end
+end
+
+function SetMinimized(cf, minimized)
+    local frames = GroupFrames(cf)
+    MinStore()[GroupKey(cf)] = minimized and true or nil
+    -- Copy mode sits over the text; leave it before the text goes away.
+    if minimized and CopyMode.frame and CopyMode.frame:IsShown() then CopyMode.Close() end
+    for _, frame in pairs(frames) do ApplyFrameMin(frame) end
+    if not minimized then
+        if cf.isDocked and GENERAL_CHAT_DOCK and FCFDock_UpdateTabs then FCFDock_UpdateTabs(GENERAL_CHAT_DOCK, true) end
+        for _, frame in pairs(frames) do
+            local panel = frame.DragonUITrackerPanel
+            if panel then
+                if frame:IsShown() then panel:Show() else panel:Hide() end
+            end
+            -- Reopened: the window you now see has nothing unread.
+            local tab = _G[frame:GetName() .. "Tab"]
+            if frame:IsShown() and tab and tab.alerting and FCF_StopAlertFlash then FCF_StopAlertFlash(frame) end
+        end
+    end
+end
+
+-- Anything that brings chat back to the eye reopens a folded window.
+function addon.ChatTrackerRestore(cf)
+    if cf and IsMinimized(cf) then SetMinimized(cf, false) end
 end
 
 -- Blizzard's grey chat background (and the box behind the side buttons) fades in on hover; the panel replaces it.
@@ -864,9 +993,11 @@ local function StyleFrame(cf)
         end
         LayoutPanel(cf)
         SetBlizzardArt(cf, false)
+        ApplyFrameMin(cf) -- a window folded last session starts folded
     else
         if cf.DragonUITrackerPanel then cf.DragonUITrackerPanel:Hide() end
         SetBlizzardArt(cf, true)
+        ApplyFrameMin(cf) -- style off: a folded window shows its text again
         if tab then
             tab:SetNormalFontObject(GameFontNormalSmall)
             for _, key in pairs(TAB_ART) do
@@ -889,6 +1020,25 @@ local function HookTracker()
             if Tracker.on then EachFloatingChat(StyleFrame) end
         end)
     end
+    -- Reopen a folded window: Enter / reply / slash (the editbox opening), or a left-click on one of its tabs.
+    hooksecurefunc("ChatEdit_ActivateChat", function(editBox)
+        -- The editbox is a child of its (hidden, folded) chat frame, so it only appears once the window reopens;
+        -- focus it again then. A post-hook, never a replacement: wrapping this would taint /cast typed in chat.
+        if Tracker.on and editBox and editBox.chatFrame and IsMinimized(editBox.chatFrame) then
+            addon.ChatTrackerRestore(editBox.chatFrame)
+            editBox:SetFocus()
+        end
+    end)
+    hooksecurefunc("FCF_Tab_OnClick", function(tab, button)
+        if Tracker.on and button == "LeftButton" and tab then
+            addon.ChatTrackerRestore(_G["ChatFrame" .. tab:GetID()])
+        end
+    end)
+    -- Docking or undocking moves a window between groups; each takes its new group's state.
+    local function regroup() if Tracker.on then EachFloatingChat(ApplyFrameMin) end end
+    hooksecurefunc("FCFDock_AddChatFrame", regroup)
+    hooksecurefunc("FCFDock_RemoveChatFrame", regroup)
+    hooksecurefunc("FCFDock_SetPrimary", function() if Tracker.on then Tracker.InsetDock(true) end end)
     -- The combat log's filter bar comes with Blizzard_CombatLog, which can load after us.
     local f = CreateFrame("Frame")
     f:RegisterEvent("ADDON_LOADED")
@@ -905,10 +1055,20 @@ function addon.ApplyChatTrackerStyle(on)
     Tracker.on = on
     if on then HookTracker() end
     EachFloatingChat(StyleFrame)
+    Tracker.InsetDock(on)
     -- Tab widths follow their text, which just changed font.
     if GENERAL_CHAT_DOCK and FCFDock_UpdateTabs then FCFDock_UpdateTabs(GENERAL_CHAT_DOCK, true) end
     -- Rects settle after this frame's layout; measure the tab text again then.
     if on then Tracker.relayout:Show() end
+end
+
+-- The dock's right end (where the tab overflow arrow sits) stops short of the minimize button. Blizzard anchors it
+-- in FCFDock_SetPrimary (BOTTOMRIGHT to the primary's TOPRIGHT, 0, 6); re-set after that runs.
+function Tracker.InsetDock(on)
+    local dock = GENERAL_CHAT_DOCK
+    if not (dock and dock.primary) then return end
+    dock:SetPoint("BOTTOMRIGHT", dock.primary, "TOPRIGHT", on and -26 or 0, 6)
+    if FCFDock_UpdateTabs then FCFDock_UpdateTabs(dock, true) end
 end
 
 Tracker.layout = LayoutPanel
