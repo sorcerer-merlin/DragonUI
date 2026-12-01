@@ -76,6 +76,16 @@ local function ShowNote(text)
     f.noteTime = NOTE_TIME
 end
 
+-- A multi-line edit box sizes its height from its text, but only lays the text out while it has a valid rect, and a
+-- scroll child's rect is its TOPLEFT point plus its own size. Once the height hits 0 it has no rect, never lays the
+-- text out again and stays at 0 (text there, nothing drawn; also why the middle selection highlight never anchored).
+-- A starting height breaks that loop; the client then sets the real height from the text.
+local function KickHeight(edit)
+    if edit:GetHeight() < 1 then
+        edit:SetHeight(20)
+    end
+end
+
 -- Every scroll goes through here so Blizzard's scroll bar moves with the view (SetVerticalScroll alone left the bar
 -- stuck at the bottom).
 local function SetScroll(pos)
@@ -128,6 +138,7 @@ local function Refresh(keepScroll)
     f.fullText = text
     local wasBottom = not keepScroll or AtBottom()
     local scrollPos = f.scroll:GetVerticalScroll()
+    KickHeight(f.edit)
     f.edit:SetText(text)
     CopyMode.pending = 0
     CopyMode.dirty = false
@@ -258,9 +269,14 @@ local function CreateOverlay()
     edit:SetMaxBytes(0)
     edit:SetAutoFocus(false)
     edit:EnableMouse(true)
-    -- Private font object, copied from chat's font in Layout (never touch the shared ChatFontNormal)
+    -- Private font object (never touch the shared ChatFontNormal). It INHERITS from GameFontHighlight rather than
+    -- CopyFontObject(ChatFontNormal): the copy only takes a font's own settings, and without Chatter ChatFontNormal
+    -- inherits most of its, so the copy came out incomplete and drew nothing. Layout puts chat's face and size on top.
     f.font = CreateFont("DragonUI_ChatCopyModeFont")
-    f.font:CopyFontObject(ChatFontNormal)
+    f.font:SetFontObject(GameFontHighlight)
+    f.font:SetTextColor(1, 1, 1, 1)
+    f.font:SetShadowColor(0, 0, 0, 1)
+    f.font:SetShadowOffset(1, -1)
     edit:SetFontObject(f.font)
     edit:SetWidth(300)
     edit:SetHeight(50)
@@ -329,6 +345,7 @@ local function CreateOverlay()
 
     -- Ctrl+C confirmation and live-line batching, only while copy mode is open.
     f:SetScript("OnUpdate", function(self, elapsed)
+        if self.fullText and self.fullText ~= "" then KickHeight(self.edit) end
         if self.bottomFrames then
             self.scroll:UpdateScrollChildRect()
             SetScroll(self.scroll:GetVerticalScrollRange())
@@ -475,3 +492,144 @@ if NATIVE then
         end
     end)
 end
+
+-- ============================================================================
+-- CHATTER PICKS (so Chatter can be turned off): scrollback, editbox history, short channel names.
+-- All three stand down while Chatter itself is loaded (no double rewriting); history is imported from it once.
+-- ============================================================================
+
+local SCROLLBACK_LINES = 250 -- Chatter's default; Blizzard keeps 128
+
+local function ChatterLoaded()
+    return IsAddOnLoaded and IsAddOnLoaded("Chatter")
+end
+
+local function EachChatFrame(fn)
+    for i = 1, NUM_CHAT_WINDOWS do
+        local cf = _G["ChatFrame" .. i]
+        if cf and cf ~= ChatFrame2 then fn(cf, i) end
+    end
+end
+
+-- Scrollback. SetMaxLines empties the window in this client, so keep what's there and put it back.
+local function ApplyScrollback()
+    EachChatFrame(function(cf)
+        if cf:GetMaxLines() >= SCROLLBACK_LINES then return end
+        local keep = {}
+        for i = 1, (cf:GetNumMessages() or 0) do
+            local text, _, typeID = cf:GetMessageInfo(i)
+            if text then keep[#keep + 1] = { text, typeID } end
+        end
+        cf:SetMaxLines(SCROLLBACK_LINES)
+        for _, m in ipairs(keep) do
+            local info
+            for _, ti in pairs(ChatTypeInfo) do
+                if ti.id == m[2] then info = ti break end
+            end
+            if info then
+                cf:AddMessage(m[1], info.r, info.g, info.b, info.id)
+            else
+                cf:AddMessage(m[1])
+            end
+        end
+    end)
+end
+
+-- Editbox history: plain Up/Down browse it (stock needs Alt), and it's remembered across logouts in DragonUI's
+-- account-wide data (shared by all characters, per machine like the rest of WTF).
+local historyLoading = false
+
+local function HistoryStore()
+    local g = addon.db and addon.db.global
+    if not g then return nil end
+    g.chatHistory = g.chatHistory or {}
+    return g.chatHistory
+end
+
+local function ImportChatterHistory(store)
+    if #store > 0 then return end
+    local ns = _G.ChatterDB and ChatterDB.namespaces and ChatterDB.namespaces["Editbox History"]
+    local realm = ns and ns.realm and ns.realm[GetRealmName()]
+    local old = realm and realm.history
+    if type(old) ~= "table" then return end
+    for _, line in ipairs(old) do
+        store[#store + 1] = line
+    end
+end
+
+local function ApplyHistory(skipChatter)
+    local store = HistoryStore()
+    if not store then return end
+    ImportChatterHistory(store)
+    if skipChatter then return end
+    EachChatFrame(function(cf, i)
+        local box = _G["ChatFrame" .. i .. "EditBox"]
+        if not box then return end
+        box:SetAltArrowKeyMode(false)
+        historyLoading = true
+        for _, line in ipairs(store) do
+            box:AddHistoryLine(line)
+        end
+        historyLoading = false
+        hooksecurefunc(box, "AddHistoryLine", function(self, line)
+            if historyLoading or not line or line == "" then return end
+            if store[#store] == line then return end
+            store[#store + 1] = line
+            local max = self:GetHistoryLines() or 32
+            while #store > max do table.remove(store, 1) end
+        end)
+    end)
+end
+
+-- Short channel names: [Guild] -> [G], [1. General - Kezan] -> [1. General], whispers -> [W:From]/[W:To].
+local SHORT = {
+    ["Guild"] = "G", ["Officer"] = "O", ["Party"] = "P", ["Party Leader"] = "PL", ["Dungeon Guide"] = "DG",
+    ["Raid"] = "R", ["Raid Leader"] = "RL", ["Battleground"] = "BG", ["Battleground Leader"] = "BL",
+}
+
+local function ShortChannel(link, full, num, name)
+    if num and num ~= "" then
+        -- numbered channel: keep the number and name, drop the zone (" - Kezan")
+        return format("|Hchannel:%s|h[%s%s]|h ", link, num, (gsub(name, " %- .*$", "")))
+    end
+    local short = SHORT[name]
+    return short and format("|Hchannel:%s|h[%s]|h ", link, short) or nil
+end
+
+local function Shorten(text)
+    if type(text) ~= "string" then return text end
+    text = gsub(text, "|Hchannel:(%S-)|h(%[([%d. ]*)([^%]]+)%])|h ", ShortChannel, 1)
+    text = gsub(text, "%[Raid Warning%] ", "[RW] ", 1)
+    text = gsub(text, "^To (|Hplayer.-|h):", "[W:To] %1:", 1)
+    text = gsub(text, "^(|Hplayer.-|h) whispers:", "[W:From] %1:", 1)
+    return text
+end
+
+local function ApplyChannelNames()
+    EachChatFrame(function(cf)
+        if cf.DragonUIShortNames then return end
+        cf.DragonUIShortNames = true
+        local orig = cf.AddMessage
+        cf.AddMessage = function(self, text, ...)
+            return orig(self, Shorten(text), ...)
+        end
+    end)
+end
+
+-- Scrollback as early as possible (before the login messages arrive); the rest once saved data is loaded.
+if not ChatterLoaded() then
+    ApplyScrollback()
+    ApplyChannelNames()
+end
+
+local picks = CreateFrame("Frame")
+picks:RegisterEvent("PLAYER_LOGIN")
+picks:SetScript("OnEvent", function(self)
+    self:UnregisterAllEvents()
+    local chatter = ChatterLoaded()
+    if not chatter then
+        ApplyScrollback()     -- in case Chatter was turned off after this file loaded
+        ApplyChannelNames()
+    end
+    ApplyHistory(chatter)     -- imports Chatter's saved history once either way
+end)
