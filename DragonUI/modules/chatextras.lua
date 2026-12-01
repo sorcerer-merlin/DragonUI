@@ -86,18 +86,13 @@ local function KickHeight(edit)
     end
 end
 
--- Every scroll goes through here so Blizzard's scroll bar moves with the view (SetVerticalScroll alone left the bar
--- stuck at the bottom).
+-- Every scroll goes through here so the thin position bar moves with the view.
 local function SetScroll(pos)
     local sc = CopyMode.frame.scroll
     local range = sc:GetVerticalScrollRange()
     pos = math.max(0, math.min(range, pos))
-    local bar = _G["DragonUI_ChatCopyModeScrollScrollBar"]
-    if bar then
-        bar:SetMinMaxValues(0, range)
-        bar:SetValue(pos)
-    end
     sc:SetVerticalScroll(pos)
+    if CopyMode.frame.UpdateThinBar then CopyMode.frame.UpdateThinBar() end
 end
 
 local function AtBottom()
@@ -154,10 +149,11 @@ end
 local function Layout()
     local f, cf = CopyMode.frame, CopyMode.chatFrame
     f:ClearAllPoints()
-    -- Text sits exactly where the chat text does, at the chat's width (so lines wrap the same); the overlay sticks
-    -- out on the right for the scroll bar instead of taking that room from the text.
-    f:SetPoint("TOPLEFT", cf, "TOPLEFT", -4, 4)
-    f:SetPoint("BOTTOMRIGHT", cf, "BOTTOMRIGHT", 30, -4)
+    -- Text sits exactly where the chat text does, at the chat's width (so lines wrap the same).
+    -- Edges match the Tracker Window panel (6 past the sides, 5 below); the top stays under its title bar. The thin
+    -- position bar sits in the right-hand padding like the chat's, so no extra width.
+    f:SetPoint("TOPLEFT", cf, "TOPLEFT", -6, 0)
+    f:SetPoint("BOTTOMRIGHT", cf, "BOTTOMRIGHT", 6, -5)
     -- Font goes on our OWN font object: in this client EditBox:SetFont/SetSpacing/SetIndentedWordWrap change the box's
     -- font object, and with the shared ChatFontNormal that rewrote chat's font too (14 became 13) and broke the
     -- selection highlight. No indent or spacing calls at all (the box would indent every line, not per message).
@@ -259,9 +255,38 @@ local function CreateOverlay()
     f.note = note
 
     local scroll = CreateFrame("ScrollFrame", "DragonUI_ChatCopyModeScroll", f, "UIPanelScrollFrameTemplate")
-    scroll:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 4, -2) -- overlay starts 4 left of the chat, so text lines up
-    scroll:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -26, 6)
+    scroll:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 6, -2) -- overlay starts 6 left of the chat, so text lines up
+    scroll:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -6, 6)
     f.scroll = scroll
+
+    -- Thin position bar like the chat window's instead of Blizzard's arrows-and-thumb bar (wheel, keys and drag-select
+    -- scroll). The template's bar is parked on a hidden frame: SetScroll still feeds it values, nobody sees or clicks it.
+    local blizzBar = _G["DragonUI_ChatCopyModeScrollScrollBar"]
+    if blizzBar then
+        -- Its OnValueChanged calls GetParent():SetVerticalScroll, which the parking frame lacks; the template's
+        -- range/scroll handlers still set values on it, so the script goes too.
+        blizzBar:SetScript("OnValueChanged", nil)
+        local parking = CreateFrame("Frame")
+        parking:Hide()
+        blizzBar:SetParent(parking)
+    end
+    local thin = f:CreateTexture(nil, "OVERLAY")
+    thin:SetTexture(1, 1, 1, 1)
+    thin:SetVertexColor(BORDER_R, BORDER_G, BORDER_B, 0.9)
+    thin:SetWidth(3)
+    thin:Hide()
+    function f.UpdateThinBar()
+        local range, viewH = scroll:GetVerticalScrollRange() or 0, scroll:GetHeight() or 0
+        if range < 1 or viewH <= 0 then thin:Hide() return end
+        local h = math.max(8, viewH * viewH / (viewH + range))
+        local frac = math.min(1, math.max(0, scroll:GetVerticalScroll() / range))
+        thin:ClearAllPoints()
+        thin:SetPoint("TOPRIGHT", scroll, "TOPRIGHT", 1, -(viewH - h) * frac)
+        thin:SetHeight(h)
+        thin:Show()
+    end
+    scroll:HookScript("OnScrollRangeChanged", function() f.UpdateThinBar() end)
+    scroll:HookScript("OnSizeChanged", function() f.UpdateThinBar() end)
 
     local edit = CreateFrame("EditBox", "DragonUI_ChatCopyModeBox", scroll)
     edit:SetMultiLine(true)
@@ -632,4 +657,267 @@ picks:SetScript("OnEvent", function(self)
         ApplyChannelNames()
     end
     ApplyHistory(chatter)     -- imports Chatter's saved history once either way
+end)
+
+-- ============================================================================
+-- TRACKER WINDOW STYLE (chatStyle "tracker")
+-- The chat window wears the quest tracker's window (objectivetracker.lua): tooltip backdrop in the tracker's blue,
+-- the blue gradient title bar and a 3 px scroll position bar. Blizzard's own tabs stay, so docking, new-message
+-- flashing, the right-click menu and drag-to-undock all keep working; only their art goes, so they read as text on
+-- the title bar, the selected one brighter. Opacity follows the tracker's window opacity so the two always match.
+-- ============================================================================
+
+local TRACKER_BACKDROP = {
+    bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+    edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+    tile = true, tileSize = 16, edgeSize = 16,
+    insets = { left = 4, right = 4, top = 4, bottom = 4 },
+}
+local PANEL_SIDE = 6     -- backdrop reaches this far past the chat frame's left/right
+local PANEL_BOTTOM = 5   -- and below it (the bottom editbox starts 6 below the frame)
+local TITLE_MID = 12     -- fallback: tab text centre above the chat frame's top (FloatingChatFrame.xml), until measured
+local BAR_W = 3
+local TAB_ART = {
+    "leftTexture", "middleTexture", "rightTexture",
+    "leftSelectedTexture", "middleSelectedTexture", "rightSelectedTexture",
+    "leftHighlightTexture", "middleHighlightTexture", "rightHighlightTexture",
+}
+local TAB_IDLE = { 0.62, 0.62, 0.62 }
+local TAB_SELECTED = { 1, 0.82, 0 } -- the tracker title's gold
+
+local Tracker = { on = false, hooked = false, blizzArt = {} }
+
+-- Title font size, bar height, text inset: taken from the tracker so the two title bars always match.
+local function TitleStyle()
+    local ot = addon.ObjectiveTracker
+    if ot and ot.TitleStyle then return ot.TitleStyle() end
+    return 14, 28, 8
+end
+
+local tabFont
+local function TabFont()
+    if not tabFont then tabFont = CreateFont("DragonUI_ChatTabFont") end
+    local path, _, flags = GameFontNormal:GetFont()
+    tabFont:SetFont(path, (TitleStyle()), flags)
+    return tabFont
+end
+
+-- Where the tab text really sits, from its own rect (the tab layout differs docked/undocked/combat log); the
+-- fallback covers the moment before layout, and the panel re-lays on every show.
+local function TitleMid(cf)
+    local tab = _G[cf:GetName() .. "Tab"]
+    local fs = tab and tab:GetFontString()
+    local top, bottom, cfTop = fs and fs:GetTop(), fs and fs:GetBottom(), cf:GetTop()
+    if top and bottom and cfTop then return (top + bottom) / 2 - cfTop end
+    return nil
+end
+
+local function TrackerAlpha()
+    local qt = addon.db and addon.db.profile and addon.db.profile.questtracker
+    return (qt and tonumber(qt.window_alpha)) or 0.75
+end
+
+-- The combat log's filter bar sits between its tab and the frame. Blizzard hides it whenever the combat log isn't
+-- the selected window, so its IsShown can't be asked; it is up exactly when this panel is (both follow ChatFrame2).
+local function ExtraTop(cf)
+    local bar = _G.CombatLogQuickButtonFrame_Custom
+    if IsCombatLog and IsCombatLog(cf) and bar then
+        return bar:GetHeight() or 0
+    end
+    return 0
+end
+
+local function EachFloatingChat(fn)
+    for _, name in pairs(CHAT_FRAMES or {}) do
+        local cf = _G[name]
+        if cf then fn(cf) end
+    end
+end
+
+local function TabSelected(cf)
+    if cf.isDocked then
+        return FCFDock_GetSelectedWindow and GENERAL_CHAT_DOCK and FCFDock_GetSelectedWindow(GENERAL_CHAT_DOCK) == cf
+    end
+    return true
+end
+
+local function ColorTab(tab, selected)
+    local text = tab and tab.GetFontString and tab:GetFontString()
+    if not text then return end
+    local c = tab.selectedColorTable -- whisper/conversation tabs keep their colour
+    if selected then
+        if c then text:SetTextColor(c.r, c.g, c.b) else text:SetTextColor(TAB_SELECTED[1], TAB_SELECTED[2], TAB_SELECTED[3]) end
+    elseif c then
+        text:SetTextColor(c.r * 0.65, c.g * 0.65, c.b * 0.65)
+    else
+        text:SetTextColor(TAB_IDLE[1], TAB_IDLE[2], TAB_IDLE[3])
+    end
+end
+
+-- Approximate (messages, not wrapped lines), which is all a 3 px position hint needs.
+local function UpdateBar(cf)
+    local panel = cf.DragonUITrackerPanel
+    if not (panel and panel:IsShown()) then return end
+    local bar = panel.bar
+    local total = cf:GetNumMessages() or 0
+    local shown = cf:GetNumLinesDisplayed() or 0
+    if total == 0 or total <= shown then bar:Hide() return end
+    local viewH = cf:GetHeight() or 0
+    local h = math.max(8, viewH * shown / total)
+    local frac = (cf:GetCurrentScroll() or 0) / math.max(1, total - shown)
+    if frac > 1 then frac = 1 end
+    bar:ClearAllPoints()
+    bar:SetPoint("BOTTOMRIGHT", cf, "BOTTOMRIGHT", PANEL_SIDE - 4 - 1, (viewH - h) * frac)
+    bar:SetHeight(h)
+    bar:Show()
+end
+
+local function EnsurePanel(cf)
+    local panel = cf.DragonUITrackerPanel
+    if panel then return panel end
+    -- Not a child of the chat frame: copy mode hides the chat text with cf:SetAlpha(0), which would take the panel
+    -- (title bar, tabs' backing) with it. It follows the frame's show/hide instead (hooks below).
+    panel = CreateFrame("Frame", nil, UIParent)
+    panel:SetFrameStrata(cf:GetFrameStrata())
+    panel:SetFrameLevel(math.max(0, cf:GetFrameLevel() - 1))
+    panel:SetBackdrop(TRACKER_BACKDROP)
+
+    -- Same layer as the tracker's title bar (BACKGROUND, under the backdrop), so both look alike at any opacity:
+    -- at full opacity the backdrop covers most of the gradient and the bar reads as dark navy (Merlin's pick).
+    local title = panel:CreateTexture(nil, "BACKGROUND")
+    title:SetTexture(1, 1, 1, 1)
+    title:SetGradientAlpha("HORIZONTAL", 0.2, 0.4, 0.85, 0.6, 0.2, 0.4, 0.85, 0.08)
+    title:SetPoint("TOPLEFT", panel, "TOPLEFT", 4, -4)
+    title:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -4, -4)
+    panel.title = title
+
+    local bar = panel:CreateTexture(nil, "ARTWORK")
+    bar:SetTexture(1, 1, 1, 1)
+    bar:SetVertexColor(0.35, 0.55, 0.9, 0.9)
+    bar:SetWidth(BAR_W)
+    bar:Hide()
+    panel.bar = bar
+
+    cf.DragonUITrackerPanel = panel
+    -- Hooked once; they only act while the panel is shown.
+    cf:HookScript("OnMessageScrollChanged", UpdateBar)
+    cf:HookScript("OnSizeChanged", UpdateBar)
+    cf:HookScript("OnShow", function(self)
+        if Tracker.on then
+            panel:Show()
+            if Tracker.layout then Tracker.layout(self) end -- re-measure the tab text now it's laid out
+        end
+        UpdateBar(self)
+    end)
+    cf:HookScript("OnHide", function() panel:Hide() end)
+    hooksecurefunc(cf, "AddMessage", UpdateBar)
+    return panel
+end
+
+local function LayoutPanel(cf)
+    local panel = EnsurePanel(cf)
+    local _, barH = TitleStyle()
+    local mid = TitleMid(cf) or (TITLE_MID + ExtraTop(cf))
+    panel.title:SetHeight(barH)
+    panel:ClearAllPoints()
+    -- The bar is centred on the tab text; the backdrop's 4 px inset sits above it.
+    panel:SetPoint("TOPLEFT", cf, "TOPLEFT", -PANEL_SIDE, mid + barH / 2 + 4)
+    panel:SetPoint("BOTTOMRIGHT", cf, "BOTTOMRIGHT", PANEL_SIDE, -PANEL_BOTTOM)
+    local alpha = TrackerAlpha()
+    panel:SetBackdropColor(0.02, 0.05, 0.12, alpha)
+    panel:SetBackdropBorderColor(0.35, 0.55, 0.9, math.min(1, alpha + 0.2))
+    -- Docked windows that aren't selected are hidden; their panel waits for the frame's OnShow.
+    if cf:IsShown() then panel:Show() else panel:Hide() end
+    UpdateBar(cf)
+end
+
+-- Blizzard's grey chat background (and the box behind the side buttons) fades in on hover; the panel replaces it.
+local function SetBlizzardArt(cf, show)
+    local name = cf:GetName()
+    for _, key in pairs(CHAT_FRAME_TEXTURES or {}) do
+        local tex = _G[name .. key]
+        if tex then
+            if show then
+                local path = Tracker.blizzArt[tex]
+                if path then tex:SetTexture(path) end
+                Tracker.blizzArt[tex] = nil
+            elseif Tracker.blizzArt[tex] == nil then
+                Tracker.blizzArt[tex] = tex:GetTexture() or false
+                tex:SetTexture(nil)
+            end
+        end
+    end
+end
+
+local function StyleFrame(cf)
+    local tab = _G[cf:GetName() .. "Tab"]
+    -- A window that's always there keeps its text too; chatmods turns fading on (runs before the style does).
+    cf:SetFading(not Tracker.on)
+    if Tracker.on then
+        if tab then
+            -- The tracker title's font and size (the template's is GameFontNormalSmall).
+            tab:SetNormalFontObject(TabFont())
+            for _, key in pairs(TAB_ART) do
+                if tab[key] then tab[key]:SetAlpha(0) end
+            end
+            ColorTab(tab, TabSelected(cf))
+        end
+        LayoutPanel(cf)
+        SetBlizzardArt(cf, false)
+    else
+        if cf.DragonUITrackerPanel then cf.DragonUITrackerPanel:Hide() end
+        SetBlizzardArt(cf, true)
+        if tab then
+            tab:SetNormalFontObject(GameFontNormalSmall)
+            for _, key in pairs(TAB_ART) do
+                if tab[key] then tab[key]:SetAlpha(1) end
+            end
+            if FCFTab_UpdateColors then FCFTab_UpdateColors(tab, TabSelected(cf)) end
+        end
+    end
+end
+
+local function HookTracker()
+    if Tracker.hooked then return end
+    Tracker.hooked = true
+    hooksecurefunc("FCFTab_UpdateColors", function(tab, selected)
+        if Tracker.on then ColorTab(tab, selected) end
+    end)
+    -- Pop-out whisper windows are made on the fly.
+    if FCF_OpenTemporaryWindow then
+        hooksecurefunc("FCF_OpenTemporaryWindow", function()
+            if Tracker.on then EachFloatingChat(StyleFrame) end
+        end)
+    end
+    -- The combat log's filter bar comes with Blizzard_CombatLog, which can load after us.
+    local f = CreateFrame("Frame")
+    f:RegisterEvent("ADDON_LOADED")
+    f:SetScript("OnEvent", function(_, _, name)
+        if name == "Blizzard_CombatLog" and Tracker.on then EachFloatingChat(StyleFrame) end
+    end)
+end
+
+-- Called by chatmods' ApplyChatStyle (and its restore) with whether the "tracker" style is chosen.
+function addon.ApplyChatTrackerStyle(on)
+    on = on and true or false
+    addon.ChatTrackerStyleOn = on -- chatmods hides the side buttons while set
+    if not on and not Tracker.on then return end
+    Tracker.on = on
+    if on then HookTracker() end
+    EachFloatingChat(StyleFrame)
+    -- Tab widths follow their text, which just changed font.
+    if GENERAL_CHAT_DOCK and FCFDock_UpdateTabs then FCFDock_UpdateTabs(GENERAL_CHAT_DOCK, true) end
+    -- Rects settle after this frame's layout; measure the tab text again then.
+    if on then Tracker.relayout:Show() end
+end
+
+Tracker.layout = LayoutPanel
+Tracker.relayout = CreateFrame("Frame")
+Tracker.relayout:Hide()
+Tracker.relayout:SetScript("OnUpdate", function(self)
+    self:Hide()
+    if not Tracker.on then return end
+    EachFloatingChat(function(cf)
+        if cf.DragonUITrackerPanel then LayoutPanel(cf) end
+    end)
 end)

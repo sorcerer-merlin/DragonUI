@@ -190,8 +190,11 @@ local function SetOverflowButtonAlpha(alpha)
 end
 
 local function SetPrimaryChatButtonsAlpha(alpha)
-    SetButtonAlpha(_G.ChatFrameMenuButton, alpha)
-    SetButtonAlpha(_G.FriendsMicroButton, alpha)
+    -- FEAT: MediEvil tracker window style hides the side buttons (menu is on the tab's right-click); overflow stays
+    local sideAlpha = addon.ChatTrackerStyleOn and 0 or alpha
+    SetButtonAlpha(_G.ChatFrameMenuButton, sideAlpha)
+    SetButtonAlpha(_G.FriendsMicroButton, sideAlpha)
+    -- END FEAT
     SetOverflowButtonAlpha(alpha)
 end
 
@@ -238,6 +241,12 @@ local function SetChatHoverButtonsAlpha(i, alpha, entry, showBackground, fadeBac
     local downBtn = (entry and entry.downBtn) or _G["ChatFrame" .. i .. "ButtonFrameDownButton"]
     local bottomBtn = (entry and entry.bottomBtn) or _G["ChatFrame" .. i .. "ButtonFrameBottomButton"]
 
+    -- FEAT: MediEvil tracker window style hides the scroll buttons (mouse wheel scrolls)
+    if addon.ChatTrackerStyleOn then
+        alpha, showBackground, fadeBackgroundWithButtons = 0, false, true
+    end
+    -- END FEAT
+
     -- When Tab/Button fade is 0, hide button background with the buttons.
     -- For values > 0 keep button background stable and let Blizzard style show.
     local bfAlpha
@@ -256,6 +265,9 @@ end
 
 local function ApplyTabAlphaGlobals(config)
     local tabIdleAlpha = (config and config.tabIdleAlpha ~= nil) and config.tabIdleAlpha or 0
+    -- FEAT: MediEvil tracker window style (chatextras.lua) - the tabs are its title bar, always shown
+    if config and config.chatStyle == "tracker" then tabIdleAlpha = 1 end
+    -- END FEAT
     ChatModsModule.frames.tabIdleAlpha = tabIdleAlpha
 
     for i = 1, CHAT_FRAME_LIMIT do
@@ -267,6 +279,9 @@ local function ApplyTabAlphaGlobals(config)
 end
 
     local function GetTabIdleAlpha(config)
+        -- FEAT: MediEvil tracker window style - tabs always shown
+        if config and config.chatStyle == "tracker" then return 1 end
+        -- END FEAT
         return (config and config.tabIdleAlpha ~= nil) and config.tabIdleAlpha or 0
     end
 
@@ -671,6 +686,12 @@ local function ApplyChatStyle()
     local config = GetModuleConfig()
     local style = (config and config.chatStyle) or "none"
     local def = CHAT_STYLES[style]
+
+    -- FEAT: MediEvil tracker window style lives in chatextras.lua; the plain background stands down for it
+    if addon.ApplyChatTrackerStyle then
+        addon.ApplyChatTrackerStyle(style == "tracker")
+    end
+    -- END FEAT
 
     for i = 1, CHAT_FRAME_LIMIT do
         local cf = _G["ChatFrame" .. i]
@@ -1409,6 +1430,12 @@ local function RestoreChatModsSystem()
     afkDndCache = {}
 
     UnregisterURLFilters()
+
+    -- FEAT: MediEvil tracker window style off with the module
+    if addon.ApplyChatTrackerStyle then
+        addon.ApplyChatTrackerStyle(false)
+    end
+    -- END FEAT
 
     -- Restore chat frame and editbox backdrops
     for i = 1, CHAT_FRAME_LIMIT do

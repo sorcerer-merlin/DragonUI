@@ -59,7 +59,11 @@ local function BuildQuesttrackerTab(scroll)
         disabled = function()
             return C:GetDBValue("questtracker.window") ~= true
         end,
-        callback = RefreshQT,
+        callback = function()
+            RefreshQT()
+            -- The chat's Tracker Window style shares this opacity.
+            if addon.ApplyChatStyle then addon.ApplyChatStyle() end
+        end,
     })
 
     -- Blizzard's own "Wider Objective Tracker" CVar. Only the CVar: our layout reads it directly, and

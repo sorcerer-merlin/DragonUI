@@ -93,6 +93,7 @@ local function BuildChatTab(scroll)
             dark     = LO["Dark"],
             dragon   = LO["DragonUI Style"],
             midnight = LO["Nocturne"],
+            tracker  = LO["Tracker Window"], -- MediEvil: the quest tracker's window look (chatextras.lua)
         },
         dbPath = "modules.chatmods.chatStyle",
         callback = function()

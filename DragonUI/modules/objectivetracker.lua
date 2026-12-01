@@ -74,6 +74,13 @@ local function trackerMetrics()
     return 204, 192, false
 end
 
+-- MediEvil: the chat's Tracker Window style (chatextras.lua) copies the window title bar from here so both match:
+-- title font size, bar height (header row + padding, as refreshWindowHeader sizes it) and the text's left inset.
+function OT.TitleStyle()
+    local _, _, wide = trackerMetrics()
+    return wide and 14 or 12, 16 + WINDOW_PAD + HEADER_DROP - 2, WINDOW_PAD
+end
+
 local function fontSize()
     local config = addon.db and addon.db.profile and addon.db.profile.questtracker
     return (config and config.font_size) or 12
@@ -871,7 +878,8 @@ local function refreshWindowHeader(count, wide)
     bg:SetPoint("TOPLEFT", frame, "TOPLEFT", 4, -4)
     bg:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -4, -4)
     bg:SetHeight(header:GetHeight() + WINDOW_PAD + HEADER_DROP - 2)
-    if count > 0 and showHeader() then bg:Show() else bg:Hide() end
+    -- The window stays up when empty, so its title bar does too.
+    if showHeader() then bg:Show() else bg:Hide() end
 
     local path, _, flags = header.text:GetFont()
     header.text:SetFont(path, wide and 14 or 12, flags)
@@ -1399,7 +1407,8 @@ function OT.Refresh()
     -- Nothing tracked means no tracker at all, header included -- WatchFrame hides its own header
     -- the same way once totalObjectives drops to zero.
     -- A pop-up keeps the tracker up on its own, as Cata's does.
-    if #blocks == 0 and not OT.editing and #popups == 0 then
+    -- MediEvil: the window style is a docked panel that's always there (like the chat), so it stays up empty.
+    if #blocks == 0 and not OT.editing and #popups == 0 and not windowStyle() then
         for _, block in ipairs(blockPool) do block:Hide() end
         frame:Hide()
         return
@@ -1483,6 +1492,8 @@ function OT.Refresh()
         local viewMax = avail and (avail - top - pad)
         viewH = viewMax and math.min(y, viewMax) or y
         if reserved then viewH = math.max(reserved - top - pad, viewH) end
+        -- An empty window keeps a real size with auto height too (a custom height already holds it).
+        if #blocks == 0 and not reserved then viewH = math.max(viewH, MIN_CUSTOM_HEIGHT - top - pad) end
 
         -- The furthest scroll lands on a line too: pad the bottom by the sliver it takes to get there.
         local range = y - viewH
@@ -1526,6 +1537,15 @@ function OT.Refresh()
         OT.viewHeight, OT.contentHeight = viewH, y
         OT.SetScroll(OT.SnapOffset(scroll:GetVerticalScroll()))
         height = top + viewH + pad
+    end
+    -- Only the always-there window reaches this empty; say so instead of a blank panel.
+    if #blocks == 0 and not OT.collapsed and popupHeight == 0 then
+        OT.emptyText:SetText(popupText("MEDIEVIL_TRACKER_EMPTY", "No objectives tracked"))
+        OT.emptyText:ClearAllPoints()
+        OT.emptyText:SetPoint("CENTER", scroll, "CENTER", 0, 0)
+        OT.emptyText:Show()
+    else
+        OT.emptyText:Hide()
     end
     frame:SetSize(frameW, height)
     -- The anchor is the drag surface, so it has to cover the tracker.
@@ -1623,6 +1643,10 @@ local function build()
     content = CreateFrame("Frame", nil, scroll)
     content:SetSize(CONTAINER_W, 1)
     scroll:SetScrollChild(content)
+
+    -- Hint line for the empty window (window style keeps the tracker up with nothing tracked).
+    OT.emptyText = frame:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+    OT.emptyText:Hide()
     scroll:EnableMouseWheel(true)
     scroll:SetScript("OnMouseWheel", function(self, delta)
         OT.ScrollLines(-delta * SCROLL_LINES)

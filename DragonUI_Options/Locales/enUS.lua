@@ -455,6 +455,7 @@ L["Use the default chat input appearance."] = true
 L["Dark"] = true
 L["DragonUI Style"] = true
 L["Nocturne"] = true
+L["Tracker Window"] = true
 
 -- Bagster
 L["Enable Bagster"] = true
