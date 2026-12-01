@@ -1,0 +1,477 @@
+-- MediEvil Ages additions to DragonUI chat (kept out of chatmods.lua, which is upstream NeticSoul code).
+-- Chat copy mode: instead of a separate copy window, the chat window itself turns selectable. A text box with the
+-- whole scrollback is laid exactly over the chat window; drag to select, Ctrl+C or the buttons copy, Esc leaves.
+-- Needs the MediEvil client (CopyToClipboard, GetClipboardCopyCount, EditBox:CopyHighlight); on any other client
+-- chatmods keeps its old copy window.
+
+local addon = select(2, ...)
+
+local _G = _G
+local format, gsub = string.format, string.gsub
+local tinsert, table_concat = table.insert, table.concat
+local floor = math.floor
+local pairs, select = pairs, select
+
+local NATIVE = type(_G.CopyToClipboard) == "function" and type(_G.GetClipboardCopyCount) == "function"
+
+-- Tracker window colours (objectivetracker.lua) so copy mode reads as "our" UI; the bright border marks the mode.
+local BG_R, BG_G, BG_B, BG_A = 0.02, 0.05, 0.12, 0.94
+local BORDER_R, BORDER_G, BORDER_B = 0.35, 0.55, 0.9
+local LIVE_BATCH_DELAY = 0.25 -- seconds; new chat lines are folded in at most this often
+local NOTE_TIME = 2.5         -- seconds the "Copied" note stays
+
+-- rawget: DragonUI's AceLocale table reports "Missing entry" for any key it lacks, and these strings are ours.
+local L = addon.L or {}
+local function T(key) return rawget(L, key) or key end
+
+local CopyMode = {
+    frame = nil,      -- overlay
+    chatFrame = nil,  -- ChatFrameN being copied from
+    pending = 0,      -- new messages not shown yet
+    dirty = false,    -- user clicked/selected since the last refresh
+    hooked = {},
+}
+addon.ChatCopyModeState = CopyMode
+
+local RestoreChatText -- defined with Open/Close below; the overlay's OnHide calls it
+
+-- ============================================================================
+-- TEXT
+-- ============================================================================
+
+local typeColors
+local function ColorForType(typeID)
+    if not typeColors then
+        typeColors = {}
+        for _, info in pairs(ChatTypeInfo) do
+            if info.id then
+                typeColors[info.id] = format("|cff%02x%02x%02x", floor((info.r or 1) * 255), floor((info.g or 1) * 255), floor((info.b or 1) * 255))
+            end
+        end
+    end
+    return typeColors[typeID]
+end
+
+local function BuildText(chatFrame)
+    local lines = {}
+    local count = chatFrame:GetNumMessages() or 0
+    for i = 1, count do
+        local text, _, typeID = chatFrame:GetMessageInfo(i)
+        if text then
+            local color = typeID and ColorForType(typeID)
+            lines[#lines + 1] = color and (color .. text .. "|r") or text
+        end
+    end
+    return table_concat(lines, "\n"), count
+end
+
+-- ============================================================================
+-- OVERLAY
+-- ============================================================================
+
+local function ShowNote(text)
+    local f = CopyMode.frame
+    f.note:SetText(text)
+    f.note:SetAlpha(1)
+    f.noteTime = NOTE_TIME
+end
+
+-- Every scroll goes through here so Blizzard's scroll bar moves with the view (SetVerticalScroll alone left the bar
+-- stuck at the bottom).
+local function SetScroll(pos)
+    local sc = CopyMode.frame.scroll
+    local range = sc:GetVerticalScrollRange()
+    pos = math.max(0, math.min(range, pos))
+    local bar = _G["DragonUI_ChatCopyModeScrollScrollBar"]
+    if bar then
+        bar:SetMinMaxValues(0, range)
+        bar:SetValue(pos)
+    end
+    sc:SetVerticalScroll(pos)
+end
+
+local function AtBottom()
+    local scroll = CopyMode.frame.scroll
+    return scroll:GetVerticalScroll() >= scroll:GetVerticalScrollRange() - 2
+end
+
+-- The cursor sits at the very end after every refresh; anywhere else means the user clicked, dragged or used the
+-- keys, so live lines must not replace the text under them.
+local function UserIsBusy()
+    local f = CopyMode.frame
+    return f.edit:GetCursorPosition() < #(f.fullText or "")
+end
+
+local function ScrollToBottom()
+    local f = CopyMode.frame
+    f.edit:SetCursorPosition(#(f.fullText or ""))
+    f.scroll:UpdateScrollChildRect()
+    SetScroll(f.scroll:GetVerticalScrollRange())
+    -- The box only grows to the new text's height on the next layout, so do it again a couple of frames later.
+    f.bottomFrames = 2
+end
+
+local function UpdateNewBar()
+    local f = CopyMode.frame
+    if CopyMode.pending > 0 then
+        f.newBar.text:SetText(format(T("%d new messages - click to show"), CopyMode.pending))
+        f.newBar:Show()
+    else
+        f.newBar:Hide()
+    end
+end
+
+local function Refresh(keepScroll)
+    local f, cf = CopyMode.frame, CopyMode.chatFrame
+    if not (f and cf) then return end
+    local text = BuildText(cf)
+    f.fullText = text
+    local wasBottom = not keepScroll or AtBottom()
+    local scrollPos = f.scroll:GetVerticalScroll()
+    f.edit:SetText(text)
+    CopyMode.pending = 0
+    CopyMode.dirty = false
+    UpdateNewBar()
+    if wasBottom then
+        ScrollToBottom()
+    else
+        f.scroll:UpdateScrollChildRect()
+        SetScroll(scrollPos)
+    end
+end
+
+local function Layout()
+    local f, cf = CopyMode.frame, CopyMode.chatFrame
+    f:ClearAllPoints()
+    -- Text sits exactly where the chat text does, at the chat's width (so lines wrap the same); the overlay sticks
+    -- out on the right for the scroll bar instead of taking that room from the text.
+    f:SetPoint("TOPLEFT", cf, "TOPLEFT", -4, 4)
+    f:SetPoint("BOTTOMRIGHT", cf, "BOTTOMRIGHT", 30, -4)
+    -- Font goes on our OWN font object: in this client EditBox:SetFont/SetSpacing/SetIndentedWordWrap change the box's
+    -- font object, and with the shared ChatFontNormal that rewrote chat's font too (14 became 13) and broke the
+    -- selection highlight. No indent or spacing calls at all (the box would indent every line, not per message).
+    local font, size, flags = cf:GetFont()
+    if font then
+        f.font:SetFont(font, floor(size + 0.5), flags or "")
+        f.edit:SetFontObject(f.font)
+    end
+    f.edit:SetWidth(math.max(50, cf:GetWidth()))
+end
+
+local function CreateOverlay()
+    local f = CreateFrame("Frame", "DragonUI_ChatCopyMode", UIParent)
+    f:SetFrameStrata("DIALOG")
+    f:EnableMouse(true) -- nothing under copy mode gets clicks (no stray mouselook or world clicks)
+    f:SetBackdrop({
+        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 14,
+        insets = { left = 3, right = 3, top = 3, bottom = 3 },
+    })
+    f:SetBackdropColor(BG_R, BG_G, BG_B, BG_A)
+    f:SetBackdropBorderColor(BORDER_R, BORDER_G, BORDER_B, 1)
+    f:Hide()
+
+    -- Header along the top inside the window (the chat tabs above stay clickable): hint left, buttons right.
+    local header = CreateFrame("Frame", nil, f)
+    header:SetHeight(22)
+    header:SetPoint("TOPLEFT", f, "TOPLEFT", 0, 0)
+    header:SetPoint("TOPRIGHT", f, "TOPRIGHT", 0, 0)
+    header:EnableMouse(true)
+    header:SetBackdrop({
+        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 14,
+        insets = { left = 3, right = 3, top = 3, bottom = 3 },
+    })
+    header:SetBackdropColor(0.06, 0.12, 0.28, 0.97)
+    header:SetBackdropBorderColor(BORDER_R, BORDER_G, BORDER_B, 1)
+    f.header = header
+
+    local close = CreateFrame("Button", nil, header, "UIPanelCloseButton")
+    close:SetWidth(22)
+    close:SetHeight(22)
+    close:SetPoint("RIGHT", header, "RIGHT", 1, 0)
+    close:SetScript("OnClick", function() CopyMode.Close() end)
+
+    local function MakeButton(label, onClick)
+        local b = CreateFrame("Button", nil, header, "UIPanelButtonTemplate")
+        b:SetHeight(16)
+        b:SetText(label)
+        b:SetWidth(b:GetFontString():GetStringWidth() + 16)
+        b:SetScript("OnClick", onClick)
+        return b
+    end
+
+    local copyAll = MakeButton(T("Copy All"), function()
+        local n = CopyToClipboard(f.fullText or "")
+        local lines = select(2, gsub(f.fullText or "", "\n", "\n")) + ((f.fullText or "") ~= "" and 1 or 0)
+        f.lastCount = GetClipboardCopyCount()
+        ShowNote(n and n > 0 and format(T("Copied all %d lines"), lines) or T("Nothing to copy"))
+    end)
+    copyAll:SetPoint("RIGHT", close, "LEFT", -2, 0)
+
+    local copySel = MakeButton(T("Copy Selection"), function()
+        local n = f.edit:CopyHighlight()
+        f.lastCount = GetClipboardCopyCount()
+        ShowNote(n and T("Copied the selection") or T("Select some text first (drag over it)"))
+        f.edit:SetFocus()
+    end)
+    copySel:SetPoint("RIGHT", copyAll, "LEFT", -4, 0)
+
+    local hint = header:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    hint:SetPoint("LEFT", header, "LEFT", 8, 0)
+    hint:SetPoint("RIGHT", copySel, "LEFT", -6, 0)
+    hint:SetJustifyH("LEFT")
+    hint:SetText(T("Copy mode")) -- the how-to is in the header's tooltip; there's no room for it here
+    f.hint = hint
+
+    -- The full how-to on hover; the header itself is too narrow for it.
+    header:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine(T("Copy mode"), 1, 1, 1)
+        GameTooltip:AddLine(T("Drag over text, or Shift+arrows / Shift+Ctrl+Home/End, to select."), nil, nil, nil, 1)
+        GameTooltip:AddLine(T("Ctrl+C or Copy Selection copies it; Copy All copies everything."), nil, nil, nil, 1)
+        GameTooltip:AddLine(T("Mouse wheel scrolls (Ctrl faster, Shift to the end)."), nil, nil, nil, 1)
+        GameTooltip:AddLine(T("Enter goes back to typing chat; Esc, the X or double-clicking the tab leaves."), nil, nil, nil, 1)
+        GameTooltip:Show()
+    end)
+    header:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+    -- The note sits over the hint so it's where the eyes already are.
+    local note = header:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    note:SetPoint("LEFT", header, "LEFT", 8, 0)
+    note:SetPoint("RIGHT", copySel, "LEFT", -6, 0)
+    note:SetJustifyH("LEFT")
+    note:SetTextColor(0.4, 1, 0.4)
+    note:SetAlpha(0)
+    f.note = note
+
+    local scroll = CreateFrame("ScrollFrame", "DragonUI_ChatCopyModeScroll", f, "UIPanelScrollFrameTemplate")
+    scroll:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 4, -2) -- overlay starts 4 left of the chat, so text lines up
+    scroll:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -26, 6)
+    f.scroll = scroll
+
+    local edit = CreateFrame("EditBox", "DragonUI_ChatCopyModeBox", scroll)
+    edit:SetMultiLine(true)
+    edit:SetMaxLetters(0)
+    edit:SetMaxBytes(0)
+    edit:SetAutoFocus(false)
+    edit:EnableMouse(true)
+    -- Private font object, copied from chat's font in Layout (never touch the shared ChatFontNormal)
+    f.font = CreateFont("DragonUI_ChatCopyModeFont")
+    f.font:CopyFontObject(ChatFontNormal)
+    edit:SetFontObject(f.font)
+    edit:SetWidth(300)
+    edit:SetHeight(50)
+    scroll:SetScrollChild(edit)
+    f.edit = edit
+
+    -- Selection follows the cursor (Shift+arrows, Shift+Ctrl+Home/End, dragging past the edge). The client sends
+    -- OnCursorChanged after the box's own OnUpdate each frame, and Blizzard's ScrollingEdit_OnUpdate never moved the
+    -- view here, so the overlay's OnUpdate (FollowCursor) does it instead.
+    edit:SetScript("OnCursorChanged", function(self, x, y, w, h)
+        -- y is measured from the text, which starts below the top inset (the blank line, see Layout)
+        local _, _, top = self:GetTextInsets()
+        f.cursorY = -y + (top or 0)
+        f.cursorH = h
+        f.followCursor = true
+    end)
+    -- Read-only: typing puts the text back. Selection and cursor keys still work.
+    edit:SetScript("OnTextChanged", function(self, userInput)
+        if userInput then
+            local pos = self:GetCursorPosition()
+            self:SetText(f.fullText or "")
+            self:SetCursorPosition(pos)
+        end
+    end)
+    edit:SetScript("OnEscapePressed", function() CopyMode.Close() end)
+    -- Enter leaves copy mode and opens the chat box, so typing a message or /command works like normal.
+    edit:SetScript("OnEnterPressed", function()
+        CopyMode.Close()
+        ChatFrame_OpenChat("")
+    end)
+    -- No OnMouseDown script on the box: CSimpleEditBox skips its own click/drag selection when a script handles the
+    -- click. "Has the user moved off the end" (see UserIsBusy) is the selection test instead.
+
+    -- Clicking empty space below the text still focuses the box.
+    scroll:EnableMouse(true)
+    scroll:SetScript("OnMouseDown", function() edit:SetFocus() end)
+
+    -- Mouse wheel matches chat: 1 line a notch, Ctrl = 3 lines, Shift = to top/bottom. The box on top caught the wheel
+    -- before the scroll frame template's handler saw it, so the box, scroll frame and overlay all share this one.
+    local function OnWheel(_, delta)
+        local _, lineH = edit:GetFont()
+        local step = (lineH or 12) * (IsControlKeyDown() and 3 or 1)
+        local range, pos = scroll:GetVerticalScrollRange(), scroll:GetVerticalScroll()
+        local target = IsShiftKeyDown() and (delta > 0 and 0 or range) or (pos - delta * step)
+        SetScroll(target)
+    end
+    for _, w in pairs({ scroll, f }) do -- the box passes the wheel through to these, so it needs none of its own
+        w:EnableMouseWheel(true)
+        w:SetScript("OnMouseWheel", OnWheel)
+    end
+
+    -- "N new messages" bar along the bottom; click to fold them in.
+    local newBar = CreateFrame("Button", nil, f)
+    newBar:SetHeight(18)
+    newBar:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 4, 6)
+    newBar:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -26, 6)
+    newBar:SetFrameLevel(scroll:GetFrameLevel() + 5)
+    local nbg = newBar:CreateTexture(nil, "BACKGROUND")
+    nbg:SetAllPoints()
+    nbg:SetTexture(0.1, 0.25, 0.55, 0.9)
+    newBar.text = newBar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    newBar.text:SetPoint("CENTER")
+    newBar:SetScript("OnClick", function() Refresh(false) end)
+    newBar:Hide()
+    f.newBar = newBar
+
+    -- Ctrl+C confirmation and live-line batching, only while copy mode is open.
+    f:SetScript("OnUpdate", function(self, elapsed)
+        if self.bottomFrames then
+            self.scroll:UpdateScrollChildRect()
+            SetScroll(self.scroll:GetVerticalScrollRange())
+            self.bottomFrames = self.bottomFrames > 1 and (self.bottomFrames - 1) or nil
+            self.followCursor = nil
+        elseif self.followCursor and self.cursorY then
+            -- Keep the cursor line in view, moving the least needed (one line of margin).
+            self.followCursor = nil
+            local sc = self.scroll
+            local height, range, pos = sc:GetHeight(), sc:GetVerticalScrollRange(), sc:GetVerticalScroll()
+            local top, bottom = self.cursorY, self.cursorY + (self.cursorH or 12)
+            local target = pos
+            if top < pos then
+                target = top
+            elseif bottom > pos + height then
+                target = bottom - height
+            end
+            target = math.max(0, math.min(range, target))
+            if target ~= pos then
+                SetScroll(target)
+            end
+        end
+        local count = GetClipboardCopyCount()
+        if count ~= self.lastCount then
+            self.lastCount = count
+            ShowNote(T("Copied to the clipboard"))
+        end
+        if self.noteTime then
+            self.noteTime = self.noteTime - elapsed
+            if self.noteTime <= 0 then
+                self.noteTime = nil
+                self.note:SetAlpha(0)
+                self.hint:SetAlpha(1)
+            else
+                self.hint:SetAlpha(0)
+                self.note:SetAlpha(math.min(1, self.noteTime / 0.5))
+            end
+        end
+        if CopyMode.pending > 0 and not self.newBar:IsShown() then
+            self.liveWait = (self.liveWait or 0) + elapsed
+            if self.liveWait >= LIVE_BATCH_DELAY then
+                self.liveWait = 0
+                -- Live only when it can't disturb anything: at the bottom and nothing clicked or selected.
+                if AtBottom() and not UserIsBusy() then
+                    Refresh(false)
+                else
+                    UpdateNewBar()
+                end
+            end
+        end
+    end)
+
+    tinsert(UISpecialFrames, "DragonUI_ChatCopyMode")
+    -- However it closes (Esc, X, double-click again), drop the big text so it doesn't sit in memory.
+    f:SetScript("OnHide", function(self)
+        self.edit:ClearFocus()
+        self.edit:SetText("")
+        self.fullText = nil
+        CopyMode.chatFrame = nil
+        CopyMode.pending = 0
+        RestoreChatText()
+    end)
+
+    CopyMode.frame = f
+    return f
+end
+
+local function HookChatFrame(cf)
+    if CopyMode.hooked[cf] then return end
+    CopyMode.hooked[cf] = true
+    hooksecurefunc(cf, "AddMessage", function(self)
+        if CopyMode.chatFrame == self and CopyMode.frame:IsShown() then
+            CopyMode.pending = CopyMode.pending + 1
+        end
+    end)
+end
+
+-- ============================================================================
+-- OPEN / CLOSE
+-- ============================================================================
+
+function RestoreChatText()
+    local cf = CopyMode.hiddenFrame
+    if cf then
+        cf:SetAlpha(CopyMode.hiddenAlpha or 1)
+        CopyMode.hiddenFrame, CopyMode.hiddenAlpha = nil, nil
+    end
+end
+
+function CopyMode.Open(chatFrame)
+    if not chatFrame then return end
+    local f = CopyMode.frame or CreateOverlay()
+    -- The real chat text showed through the overlay as doubled "ghost" lines; hide it while copying.
+    RestoreChatText()
+    CopyMode.hiddenFrame, CopyMode.hiddenAlpha = chatFrame, chatFrame:GetAlpha()
+    chatFrame:SetAlpha(0)
+    CopyMode.chatFrame = chatFrame
+    HookChatFrame(chatFrame)
+    f.lastCount = GetClipboardCopyCount()
+    f.noteTime = nil
+    f.note:SetAlpha(0)
+    f.hint:SetAlpha(1)
+    Layout()
+    f:Show()
+    Refresh(false)
+    f.edit:SetFocus()
+end
+
+function CopyMode.Close()
+    if CopyMode.frame then
+        CopyMode.frame:Hide()
+    end
+end
+
+function CopyMode.Toggle(chatFrame)
+    if CopyMode.frame and CopyMode.frame:IsShown() and CopyMode.chatFrame == chatFrame then
+        CopyMode.Close()
+    else
+        CopyMode.Open(chatFrame)
+    end
+end
+
+-- chatmods.lua calls this from its double-click / "Copy Text" handler; returning true means copy mode took over.
+function addon.ChatCopyMode(tab)
+    if not NATIVE then return false end
+    local id = tab and tab.GetID and tab:GetID()
+    local cf = id and _G[format("ChatFrame%d", id)]
+    if not cf or cf == ChatFrame2 then return false end -- the combat log isn't a normal message frame
+    CopyMode.Toggle(cf)
+    return true
+end
+
+-- Clicking another tab while copying moves copy mode to that window.
+if NATIVE then
+    hooksecurefunc("FCF_Tab_OnClick", function(tab, button)
+        if button == "RightButton" then return end
+        if CopyMode.frame and CopyMode.frame:IsShown() then
+            local cf = _G[format("ChatFrame%d", tab:GetID())]
+            if cf and cf ~= CopyMode.chatFrame and cf ~= ChatFrame2 then
+                CopyMode.Open(cf)
+            elseif cf == ChatFrame2 then
+                CopyMode.Close()
+            end
+        end
+    end)
+end

@@ -1137,6 +1137,8 @@ local function ReadGlassChatText(id)
 end
 
 local function ChatCopyFunc(frame)
+    -- MediEvil: copy mode in chatextras.lua takes over on the MediEvil client (the chat window turns selectable)
+    if addon.ChatCopyMode and addon.ChatCopyMode(frame) then return end
     local id = frame:GetID()
     local cf = _G[format("ChatFrame%d", id)]
     if not cf then return end

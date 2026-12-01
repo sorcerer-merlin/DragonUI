@@ -108,6 +108,8 @@
 
     <!-- Chat Mods module -->
     <Script file="chatmods.lua"/>
+    <!-- MediEvil chat additions (copy mode; later Chatter picks) -->
+    <Script file="chatextras.lua"/>
     
     <!-- Bag item usability tint (shared by bagster and bags_skin; must load before both) -->
     <Script file="bags_usability.lua"/>
