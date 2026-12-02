@@ -822,7 +822,9 @@ local function EnsurePanel(cf)
     -- Not a child of the chat frame: copy mode hides the chat text with cf:SetAlpha(0), which would take the panel
     -- (title bar, tabs' backing) with it. It follows the frame's show/hide instead (hooks below).
     panel = CreateFrame("Frame", nil, UIParent)
-    panel:SetFrameStrata(cf:GetFrameStrata())
+    -- LOW like the tracker (and the chat frame while styled, see StyleFrame): a bottom-of-screen floor such as
+    -- Btex lives on BACKGROUND and used to cover the chat's lower half.
+    panel:SetFrameStrata("LOW")
     panel:SetFrameLevel(math.max(0, cf:GetFrameLevel() - 1))
     panel:SetBackdrop(TRACKER_BACKDROP)
 
@@ -982,6 +984,15 @@ local function StyleFrame(cf)
     local tab = _G[cf:GetName() .. "Tab"]
     -- A window that's always there keeps its text too; chatmods turns fading on (runs before the style does).
     cf:SetFading(not Tracker.on)
+    -- Styled chat sits on LOW with the tracker, above any BACKGROUND floor (Btex); the template's layer comes back
+    -- when the style goes off.
+    if Tracker.on then
+        cf.DragonUIOrigStrata = cf.DragonUIOrigStrata or cf:GetFrameStrata()
+        cf:SetFrameStrata("LOW")
+    elseif cf.DragonUIOrigStrata then
+        cf:SetFrameStrata(cf.DragonUIOrigStrata)
+        cf.DragonUIOrigStrata = nil
+    end
     if Tracker.on then
         if tab then
             -- The tracker title's font and size (the template's is GameFontNormalSmall).
