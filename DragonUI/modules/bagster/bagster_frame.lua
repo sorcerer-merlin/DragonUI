@@ -31,15 +31,28 @@ local function SetupIconButton(btn, parentFrame)
     btn.icon:ClearAllPoints()
     btn.icon:SetPoint("CENTER", btn)
 
+    -- FEAT: MediEvil - the bags and bank windows show an icon instead of the player's portrait (redundant next to
+    -- the player frame): a backpack for the bags, a chest for the bank, round-masked like the guild bank's coffer
+    -- (the guild bank draws its own coffer over this button, so it keeps the old path).
+    local function WindowIcon()
+        if not parentFrame.IsBank then return nil end
+        return parentFrame:IsBank() and [[Interface\Icons\INV_Box_02]] or [[Interface\Icons\INV_Misc_Bag_08]]
+    end
     btn:SetScript("OnEvent", function(self, event, unit)
-        if self:IsShown() and unit == "player" then
+        if self:IsShown() and unit == "player" and not WindowIcon() then
             SetPortraitTexture(self.icon, unit)
         end
     end)
     btn:SetScript("OnShow", function(self)
+        local icon = WindowIcon()
+        if icon then
+            SetPortraitToTexture(self.icon, icon)
+            return
+        end
         SetPortraitTexture(self.icon, "player")
         self:RegisterEvent("UNIT_PORTRAIT_UPDATE")
     end)
+    -- END FEAT
     btn:SetScript("OnHide", function(self)
         self:UnregisterEvent("UNIT_PORTRAIT_UPDATE")
     end)
