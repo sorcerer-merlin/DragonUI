@@ -66,6 +66,24 @@ local function BuildQuesttrackerTab(scroll)
         end,
     })
 
+    -- MediEvil: Blue (the interface theme) or the player's class colour; the chat follows, like the opacity.
+    C:AddDropdown(section, {
+        label = LO["Window Colour"],
+        desc = LO["Panel border, background and title bar colour, shared with the chat's Tracker Window style."],
+        values = {
+            blue = LO["Blue"],
+            class = LO["Class Colour"],
+        },
+        dbPath = "questtracker.window_color",
+        disabled = function()
+            return C:GetDBValue("questtracker.window") ~= true
+        end,
+        callback = function()
+            RefreshQT()
+            if addon.ApplyChatStyle then addon.ApplyChatStyle() end
+        end,
+    })
+
     -- Blizzard's own "Wider Objective Tracker" CVar. Only the CVar: our layout reads it directly, and
     -- calling WatchFrame_SetWidth from here would run WatchFrame_Update tainted (item buttons, POIs).
     C:AddToggle(section, {

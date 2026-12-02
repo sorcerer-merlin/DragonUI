@@ -81,6 +81,26 @@ function OT.TitleStyle()
     return wide and 14 or 12, 16 + WINDOW_PAD + HEADER_DROP - 2, WINDOW_PAD
 end
 
+-- MediEvil: window colours, Blue (the interface's theme) or the player's class colour. Class colour = border and
+-- title bar gradient in full class colour, background the theme's navy with only a hint of the class mixed in
+-- (a straight dark class shade turned bright classes such as rogue yellow or hunter green muddy olive).
+-- Returns bg r,g,b, border r,g,b, title r,g,b; the chat's Tracker Window style reads the same set.
+local NAVY_R, NAVY_G, NAVY_B = 0.02, 0.05, 0.12
+local CLASS_BG_MIX = 0.08
+function OT.WindowColors()
+    local config = addon.db and addon.db.profile and addon.db.profile.questtracker
+    if config and config.window_color == "class" then
+        local _, class = UnitClass("player")
+        local c = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
+        if c then
+            local k = CLASS_BG_MIX
+            return NAVY_R + (c.r - NAVY_R) * k, NAVY_G + (c.g - NAVY_G) * k, NAVY_B + (c.b - NAVY_B) * k,
+                c.r, c.g, c.b, c.r, c.g, c.b
+        end
+    end
+    return NAVY_R, NAVY_G, NAVY_B, 0.35, 0.55, 0.9, 0.2, 0.4, 0.85
+end
+
 local function fontSize()
     local config = addon.db and addon.db.profile and addon.db.profile.questtracker
     return (config and config.font_size) or 12
@@ -873,7 +893,8 @@ local function refreshWindowHeader(count, wide)
     bg:SetTexture(1, 1, 1, 1)
     bg:SetTexCoord(0, 1, 0, 1)
     bg:SetAlpha(1)
-    bg:SetGradientAlpha("HORIZONTAL", 0.2, 0.4, 0.85, 0.6, 0.2, 0.4, 0.85, 0.08)
+    local _, _, _, _, _, _, tr, tg, tb = OT.WindowColors()
+    bg:SetGradientAlpha("HORIZONTAL", tr, tg, tb, 0.6, tr, tg, tb, 0.08)
     bg:ClearAllPoints()
     bg:SetPoint("TOPLEFT", frame, "TOPLEFT", 4, -4)
     bg:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -4, -4)
@@ -1427,8 +1448,9 @@ function OT.Refresh()
     local pad = window and WINDOW_PAD or 0
     if window then
         frame:SetBackdrop(WINDOW_BACKDROP)
-        frame:SetBackdropColor(0.02, 0.05, 0.12, alpha)
-        frame:SetBackdropBorderColor(0.35, 0.55, 0.9, math.min(1, alpha + 0.2))
+        local br, bgc, bb, er, eg, eb = OT.WindowColors()
+        frame:SetBackdropColor(br, bgc, bb, alpha)
+        frame:SetBackdropBorderColor(er, eg, eb, math.min(1, alpha + 0.2))
     else
         frame:SetBackdrop(nil)
     end

@@ -311,6 +311,7 @@ local defaults = {
             height = 400,        -- Cap used when custom_height is on (slider range 150-1000); the rest scrolls
             window = false,      -- Backdrop panel behind the tracker
             window_alpha = 0.75, -- Panel opacity
+            window_color = "blue", -- Panel colours: "blue" or "class" (shared with the chat's Tracker Window style)
             full_wrap = false,   -- Let wrapped titles/objectives grow past Blizzard's two-line cap
             custom_width = false, -- Off: Blizzard's two widths (watchFrameWidth CVar, 204/306)
             width = 260,         -- Text column width when custom_width is on (slider range 150-600)

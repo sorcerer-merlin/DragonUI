@@ -831,15 +831,13 @@ local function EnsurePanel(cf)
     -- Same layer as the tracker's title bar (BACKGROUND, under the backdrop), so both look alike at any opacity:
     -- at full opacity the backdrop covers most of the gradient and the bar reads as dark navy (Merlin's pick).
     local title = panel:CreateTexture(nil, "BACKGROUND")
-    title:SetTexture(1, 1, 1, 1)
-    title:SetGradientAlpha("HORIZONTAL", 0.2, 0.4, 0.85, 0.6, 0.2, 0.4, 0.85, 0.08)
+    title:SetTexture(1, 1, 1, 1) -- gradient colour set in LayoutPanel (Window Colour)
     title:SetPoint("TOPLEFT", panel, "TOPLEFT", 4, -4)
     title:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -4, -4)
     panel.title = title
 
     local bar = panel:CreateTexture(nil, "ARTWORK")
-    bar:SetTexture(1, 1, 1, 1)
-    bar:SetVertexColor(0.35, 0.55, 0.9, 0.9)
+    bar:SetTexture(1, 1, 1, 1) -- colour set in LayoutPanel (Window Colour)
     bar:SetWidth(BAR_W)
     bar:Hide()
     panel.bar = bar
@@ -903,9 +901,15 @@ local function LayoutPanel(cf)
         panel:SetPoint("BOTTOMRIGHT", cf, "BOTTOMRIGHT", PANEL_SIDE, -PANEL_BOTTOM)
     end
     SkinMinButton(panel.min, cf.DragonUIMinimized)
+    -- Colours from the tracker (Window Colour: Blue or Class colour), so both panels always match.
     local alpha = TrackerAlpha()
-    panel:SetBackdropColor(0.02, 0.05, 0.12, alpha)
-    panel:SetBackdropBorderColor(0.35, 0.55, 0.9, math.min(1, alpha + 0.2))
+    local br, bg, bb, er, eg, eb, tr, tg, tb = 0.02, 0.05, 0.12, 0.35, 0.55, 0.9, 0.2, 0.4, 0.85
+    local ot = addon.ObjectiveTracker
+    if ot and ot.WindowColors then br, bg, bb, er, eg, eb, tr, tg, tb = ot.WindowColors() end
+    panel:SetBackdropColor(br, bg, bb, alpha)
+    panel:SetBackdropBorderColor(er, eg, eb, math.min(1, alpha + 0.2))
+    panel.title:SetGradientAlpha("HORIZONTAL", tr, tg, tb, 0.6, tr, tg, tb, 0.08)
+    panel.bar:SetVertexColor(er, eg, eb, 0.9)
     -- Docked windows that aren't selected are hidden; their panel waits for the frame's OnShow. A folded window's
     -- frame is hidden too, but the one that was showing keeps its panel as the title bar.
     if cf:IsShown() or (cf.DragonUIMinimized and cf.DragonUIMinWasShown) then panel:Show() else panel:Hide() end
