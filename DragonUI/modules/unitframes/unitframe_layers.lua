@@ -182,6 +182,28 @@ local function paintStripes(st, width, height)
     hideStripes(st, count + 1)
 end
 
+-- FEAT: MediEvil - heal previews follow the class colour while the player health bar is class coloured: own heals
+-- the class colour halfway to white, others' a third of the way, so both still stand out from the bar they extend.
+-- Anything else keeps retail's teal (buildElements).
+local function paintHealColors(st)
+    local key, mr, mg, mb, orr, og, ob = "teal", 0.0, 0.827, 0.765, 0.0, 0.631, 0.557
+    if unitFor(st) == "player" then
+        local cfg = addon.UF and addon.UF.GetConfig and addon.UF.GetConfig("player")
+        local _, class = UnitClass("player")
+        local c = cfg and cfg.classcolor and class and RAID_CLASS_COLORS[class]
+        if c then
+            key = class
+            mr, mg, mb = c.r + (1 - c.r) * 0.5, c.g + (1 - c.g) * 0.5, c.b + (1 - c.b) * 0.5
+            orr, og, ob = c.r + (1 - c.r) * 0.33, c.g + (1 - c.g) * 0.33, c.b + (1 - c.b) * 0.33
+        end
+    end
+    if st.healTint == key then return end
+    st.healTint = key
+    st.myHeal:SetVertexColor(mr, mg, mb)
+    st.otherHeal:SetVertexColor(orr, og, ob)
+end
+-- END FEAT
+
 local function paint(st)
     local native = st.healthBar
     local health = native:GetValue()
@@ -214,6 +236,7 @@ local function paint(st)
     local _, barMax = bar:GetMinMaxValues()
     local barWidth = bar:GetWidth()
     local link = bar:GetStatusBarTexture()
+    paintHealColors(st) -- MediEvil: class-tinted previews on a class-coloured player bar
     link = chainSegment(st.myHeal, link, mine, barMax, barWidth)
     link = chainSegment(st.otherHeal, link, other, barMax, barWidth)
     local _, shieldWidth = chainSegment(st.absorbFill, link, shownShield, barMax, barWidth)
