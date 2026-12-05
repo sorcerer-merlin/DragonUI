@@ -149,7 +149,9 @@ local function updateInfo()
         CO.SourceLabel(CO.SourceIndex(kind(), entry.spellID)))
     infoDesc:SetText(CO.Description(entry.spellID) or "")
 
-    -- Only a learned companion has a creature the client can pose, and only it can be favorited.
+    -- Only a learned companion can be favorited. Catalog rows from the MediEvil client carry their
+    -- creature too, and its SetCreature asks the server for one not seen yet, so those preview as
+    -- well; the hint then sits under the model instead of in its place.
     if entry.index then
         infoStar:Show()
         local fav = CO.IsFavorite(kind(), entry.creatureID)
@@ -159,7 +161,13 @@ local function updateInfo()
         showCreature(entry.creatureID)
     else
         infoStar:Hide()
-        showCreature(nil)
+        showCreature(entry.creatureID)
+        uncollectedHint:ClearAllPoints()
+        if entry.creatureID then
+            uncollectedHint:SetPoint("BOTTOM", model, "BOTTOM", 0, 14)
+        else
+            uncollectedHint:SetPoint("CENTER", model, "CENTER", 0, 0)
+        end
         uncollectedHint:Show()
     end
 
@@ -341,7 +349,8 @@ local function buildRow(parent)
             return
         end
         selected[kind()] = self._entry.spellID
-        CO.MarkSeen(kind(), self._entry.creatureID)
+        -- Catalog rows carry a creature too; marking one seen would hide its "new" pulse once learned.
+        if self._entry.index then CO.MarkSeen(kind(), self._entry.creatureID) end
         refresh()
     end)
     -- The first click of the pair already selected the row through OnClick.
@@ -378,7 +387,7 @@ local function updateRow(row, entry)
     row.Text:SetFontObject(collected and "GameFontNormal" or "GameFontDisable")
 
     if entry.active then row.Active:Show() else row.Active:Hide() end
-    if CO.IsFavorite(kind(), entry.creatureID) then row.Star:Show() else row.Star:Hide() end
+    if collected and CO.IsFavorite(kind(), entry.creatureID) then row.Star:Show() else row.Star:Hide() end
 
     -- The selection art doubles as the "just learned" marker: selected holds it steady, new pulses it.
     local isSelected = entry.spellID == selected[kind()]

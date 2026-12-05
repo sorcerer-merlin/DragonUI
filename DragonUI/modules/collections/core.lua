@@ -59,9 +59,33 @@ local function byOwnedThenName(a, b)
     return a.name < b.name
 end
 
--- The catalog of what exists at all: GetSpellInfo resolves any spell in the client's own data,
--- learned or not. Opposite-faction mount racials are dropped -- they can never be earned.
+-- The catalog of what exists at all. Opposite-faction mount racials are dropped -- they can never
+-- be earned. The MediEvil client lists every mount and pet in its own spell data
+-- (GetCatalogCompanionInfo), creature included, so new ones appear without touching this addon and
+-- uncollected entries can be previewed. Elsewhere the static trait tables are the catalog:
+-- GetSpellInfo resolves any spell in the client's own data, learned or not.
+local function appendNativeCatalog(kind, list, owned)
+    local faction = (kind == "MOUNT") and UnitFactionGroup and UnitFactionGroup("player")
+
+    for i = 1, GetNumCatalogCompanions(kind) do
+        local creatureID, fallbackName, spellID, icon = GetCatalogCompanionInfo(kind, i)
+        if spellID and not owned[spellID] then
+            local side = faction and CO.MountFaction(spellID)
+            local wrongSide = (side == 0 and faction == "Alliance") or (side == 1 and faction == "Horde")
+            if not wrongSide then
+                -- The spell's name, not the creature's: that one only arrives once the model is
+                -- viewed, and the row would rename (and re-sort) under the cursor.
+                local name = GetSpellInfo(spellID) or fallbackName or UNKNOWN
+                list[#list + 1] = {
+                    creatureID = creatureID, name = name, spellID = spellID, icon = icon, active = false,
+                }
+            end
+        end
+    end
+end
+
 local function appendCatalog(kind, list, owned)
+    if GetNumCatalogCompanions then return appendNativeCatalog(kind, list, owned) end
     local catalog = (kind == "MOUNT") and addon.MountTraits or addon.PetSources
     if not catalog then return end
     local faction = (kind == "MOUNT") and UnitFactionGroup and UnitFactionGroup("player")
@@ -81,7 +105,8 @@ local function appendCatalog(kind, list, owned)
 end
 
 -- The API index renumbers on learn/unlearn and CallCompanion takes it, so entries carry the index
--- they were read with. An entry with no index is a catalog row: nothing to summon or preview.
+-- they were read with. An entry with no index is a catalog row: nothing to summon (it previews
+-- only when the client gave it a creature).
 function CO.List(kind)
     local list = lists[kind]
     if not dirty[kind] then return list end
