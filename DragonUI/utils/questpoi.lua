@@ -147,6 +147,9 @@ function QP.SetFocus(questID)
     if questID == 0 then questID = nil end
     if QP.focusID == questID then return end
     QP.focusID = questID
+    -- Our client draws the picked quest's area on the minimap. Closing the map clears the focus here, but
+    -- not there, so the area stays up while the player goes looking for it.
+    if questID and SetSuperTrackedQuestID then SetSuperTrackedQuestID(questID) end
     for _, fn in ipairs(listeners) do fn(questID) end
 end
 
