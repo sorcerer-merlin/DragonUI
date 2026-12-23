@@ -32,11 +32,6 @@ local FACT_TIME, FACT_FADE = 9, 1
 -- The Enter that sent /afk, or a last mouse twitch, must not close the screen at once
 local GRACE = 0.7
 
--- Short headlines (zone, guild, the fact) in the game's title font; names can be long, so they stay in the standard one
-local TITLE_FONT = "Fonts\\MORPHEUS.TTF"
-local GOLD_R, GOLD_G, GOLD_B = 1, 0.82, 0
-local QUIET_R, QUIET_G, QUIET_B = 0.72, 0.76, 0.82
-
 -- Close enough to be the subject of the picture; on a mount it needs more room
 local ZOOM_DISTANCE, ZOOM_MOUNTED = 6, 11
 local ZOOM_IN_TIME, ZOOM_OUT_TIME = 3, 0.6
@@ -55,14 +50,6 @@ local MORE_FACTS = {
     { 1525 }, { 1774, 5 }, { 2277 },
 }
 
--- The names floating over everyone's heads, hidden while the screen is up
-local NAME_CVARS = {
-    "UnitNameOwn", "UnitNameNPC", "UnitNamePlayerGuild", "UnitNamePlayerPVPTitle", "UnitNameEnemyPlayerName",
-    "UnitNameEnemyPetName", "UnitNameEnemyGuardianName", "UnitNameEnemyTotemName", "UnitNameFriendlyPlayerName",
-    "UnitNameFriendlyPetName", "UnitNameFriendlyGuardianName", "UnitNameFriendlyTotemName",
-    "UnitNameNonCombatCreatureName",
-}
-
 local IGNORED_KEYS = {
     LSHIFT = true, RSHIFT = true, LCTRL = true, RCTRL = true, LALT = true, RALT = true, UNKNOWN = true,
 }
@@ -76,97 +63,30 @@ local INTERRUPTS = {
 
 local CHAT_EVENTS = { "CHAT_MSG_WHISPER", "CHAT_MSG_BN_WHISPER", "CHAT_MSG_GUILD", "CHAT_MSG_PARTY", "CHAT_MSG_PARTY_LEADER" }
 
+-- Shared with flight mode (screenstrips.lua)
+local Strips = addon.ScreenStrips
+local WindowColors, CreateStrip, ColorStrip, PlaceStrip = Strips.WindowColors, Strips.CreateStrip, Strips.ColorStrip, Strips.PlaceStrip
+local CreateFade, ColorFade, CreateText = Strips.CreateFade, Strips.ColorFade, Strips.CreateText
+local TITLE_FONT = Strips.TITLE_FONT
+local GOLD_R, GOLD_G, GOLD_B = unpack(Strips.GOLD)
+local QUIET_R, QUIET_G, QUIET_B = unpack(Strips.QUIET)
+
 local screen, watcher
 local active, dismissed, hidUI = false, false, false
 local openedAt, factAge, lastFact = 0, 0, nil
-local savedNames, savedZoom
+local savedZoom
 
 local function IsModuleEnabled()
     return not addon.IsModuleEnabled or addon:IsModuleEnabled("afkscreen")
-end
-
-local function WindowColors()
-    local ot = addon.ObjectiveTracker
-    if ot and ot.WindowColors then return ot.WindowColors() end
-    return 0.02, 0.05, 0.12, 0.35, 0.55, 0.9, 0.2, 0.4, 0.85
 end
 
 -- ============================================================================
 -- THE SCREEN
 -- ============================================================================
 
--- A strip across the screen: navy panel, title-bar fade in from both ends, a line on its inner edge
-local function CreateStrip(parent, edge, height)
-    local strip = CreateFrame("Frame", nil, parent)
-    strip:SetHeight(height)
-    strip.height, strip.edge = height, edge
-
-    strip.bg = strip:CreateTexture(nil, "BACKGROUND")
-    strip.bg:SetAllPoints()
-
-    strip.left = strip:CreateTexture(nil, "BORDER")
-    strip.left:SetTexture(1, 1, 1)
-    strip.left:SetPoint("TOPLEFT")
-    strip.left:SetPoint("BOTTOMRIGHT", strip, "BOTTOM")
-    strip.right = strip:CreateTexture(nil, "BORDER")
-    strip.right:SetTexture(1, 1, 1)
-    strip.right:SetPoint("TOPRIGHT")
-    strip.right:SetPoint("BOTTOMLEFT", strip, "BOTTOM")
-
-    local inner = edge == "TOP" and "BOTTOM" or "TOP"
-    strip.line = strip:CreateTexture(nil, "ARTWORK")
-    strip.line:SetHeight(2)
-    strip.line:SetPoint(inner .. "LEFT")
-    strip.line:SetPoint(inner .. "RIGHT")
-    return strip
-end
-
-local function ColorStrip(strip)
-    local br, bg, bb, er, eg, eb, tr, tg, tb = WindowColors()
-    -- Mostly navy with a hint of colour, as the windows' title bars read (their colour lies under the backdrop)
-    strip.bg:SetTexture(br, bg, bb, 0.9)
-    strip.left:SetGradientAlpha("HORIZONTAL", tr, tg, tb, 0.22, tr, tg, tb, 0.03)
-    strip.right:SetGradientAlpha("HORIZONTAL", tr, tg, tb, 0.03, tr, tg, tb, 0.22)
-    strip.line:SetTexture(er, eg, eb, 0.9)
-end
-
--- offset 0 = in place, 1 = just off the screen
-local function PlaceStrip(strip, offset)
-    local y = strip.height * offset * (strip.edge == "TOP" and 1 or -1)
-    strip:ClearAllPoints()
-    strip:SetPoint(strip.edge .. "LEFT", screen, strip.edge .. "LEFT", 0, y)
-    strip:SetPoint(strip.edge .. "RIGHT", screen, strip.edge .. "RIGHT", 0, y)
-end
-
--- A texture pair that is solid in the middle and fades out to both sides
-local function CreateFade(parent, layer)
-    local left, right = parent:CreateTexture(nil, layer), parent:CreateTexture(nil, layer)
-    left:SetTexture(1, 1, 1)
-    right:SetTexture(1, 1, 1)
-    return left, right
-end
-
-local function ColorFade(left, right, r, g, b, alpha)
-    left:SetGradientAlpha("HORIZONTAL", r, g, b, 0, r, g, b, alpha)
-    right:SetGradientAlpha("HORIZONTAL", r, g, b, alpha, r, g, b, 0)
-end
-
-local function CreateText(parent, size, point, x, y, font)
-    local text = parent:CreateFontString(nil, "OVERLAY")
-    text:SetFont(font or STANDARD_TEXT_FONT, size)
-    text:SetShadowColor(0, 0, 0, 1)
-    text:SetShadowOffset(1, -1)
-    text:SetPoint(point, parent, point, x, y)
-    return text
-end
-
 local function UpdateTexts()
     screen.date:SetText(date("%A, %B ") .. tonumber(date("%d")))
-    if GetCVar("timeMgrUseMilitaryTime") == "1" then
-        screen.clock:SetText(date("%H:%M"))
-    else
-        screen.clock:SetText(tonumber(date("%I")) .. date(":%M %p"))
-    end
+    screen.clock:SetText(Strips.ClockText())
     screen.zone:SetText(GetRealZoneText() or "")
 
     local away = floor(GetTime() - openedAt)
@@ -236,24 +156,6 @@ end
 -- ============================================================================
 -- THE PICTURE
 -- ============================================================================
-
-local function HideNames()
-    if savedNames then return end
-    savedNames = {}
-    for _, cvar in ipairs(NAME_CVARS) do
-        local value = GetCVar(cvar)
-        if value and value ~= "0" then
-            savedNames[cvar] = value
-            SetCVar(cvar, "0")
-        end
-    end
-end
-
-local function RestoreNames()
-    if not savedNames then return end
-    for cvar, value in pairs(savedNames) do SetCVar(cvar, value) end
-    savedNames = nil
-end
 
 -- GetCameraZoom and SetCameraZoom are our client's own; without them the camera keeps its distance
 local function ZoomCloser()
@@ -407,7 +309,7 @@ function Close()
     screen:Hide()
     screen.chat:UnregisterAllEvents()
     MoveViewLeftStop()
-    RestoreNames()
+    Strips.RestoreNames()
     RestoreZoom()
 end
 
@@ -445,7 +347,7 @@ local function Open()
         UIParent:Hide()
     end
     MoveViewLeftStart(CAMERA_SPEED)
-    HideNames()
+    Strips.HideNames()
     ZoomCloser()
 end
 

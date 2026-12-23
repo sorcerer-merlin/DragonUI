@@ -1476,6 +1476,9 @@ local defaults = {
             afkscreen = {
                 enabled = true, -- Hide the interface and show the AFK screen while away
             },
+            flightmode = {
+                enabled = true, -- Hide the interface on flight paths, keeping the timer and the chat
+            },
             mail = {
                 enabled = true, -- Retail-style mail window with the Open All button
             },
