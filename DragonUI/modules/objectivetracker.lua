@@ -1746,6 +1746,19 @@ local function build()
     end
 end
 
+-- FIX: Blizzard hangs its tracker from the minimap's bottom edge down to the screen's. With the minimap
+-- low on the screen nothing fits, and a quest that doesn't fit never gets its item button. While it is
+-- invisible it hangs from the top of the screen instead. The client resizes (and rebuilds) it on its
+-- own later pass, so the buttons stay untainted and clickable in combat.
+local pinning
+local function pinBlizzardTracker(self, point, _, _, x)
+    if pinning or not OT.silenced or point ~= "TOPRIGHT" then return end
+    pinning = true
+    self:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", type(x) == "number" and x or 0, 0)
+    pinning = nil
+end
+-- END FIX
+
 -- Invisible, not mute: WatchFrame_Update has to keep running from Blizzard's own events or the POI
 -- buttons the rows borrow are never built, and calling it ourselves would build them tainted.
 local function silenceBlizzardTracker()
@@ -1754,6 +1767,11 @@ local function silenceBlizzardTracker()
     OT.watchMouse = WatchFrame:IsMouseEnabled()
     WatchFrame:SetAlpha(0)
     WatchFrame:EnableMouse(false)
+    if not OT.pinHooked then
+        OT.pinHooked = true
+        hooksecurefunc(WatchFrame, "SetPoint", pinBlizzardTracker)
+    end
+    UIParent_ManageFramePositions()
     -- Rows a re-enable inherits would otherwise take clicks until Blizzard's next pass mutes them.
     muteRows(WatchFrameLines)
 end
@@ -1773,6 +1791,7 @@ local function restoreBlizzardTracker()
     unmuteRows()
     WatchFrame:SetAlpha(1)
     WatchFrame:EnableMouse(OT.watchMouse and true or false)
+    UIParent_ManageFramePositions()
 end
 
 -- The old module's own maths, kept so a position saved by either lands in the same place: measured
