@@ -336,6 +336,10 @@ local defaults = {
             max_distance = false, -- Override cameraDistanceMaxFactor past the 2.0 the Interface slider allows
             factor = 3.4, -- Factor applied while max_distance is on
         },
+        taxi = {
+            confirm = true, -- Ask before taking off on a long flight
+            confirm_minutes = 2, -- Flights at least this long are asked about, 0 = every flight
+        },
         -- ACTIONBAR SETTINGS
         mainbars = {
             -- Per-bar layout (nested sub-tables with rows/columns/buttons_shown)

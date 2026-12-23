@@ -98,6 +98,9 @@
     <!-- Retail-style flight master map window reskin -->
     <Script file="taxiframe.lua"/>
 
+    <!-- Asks before a long flight -->
+    <Script file="flightconfirm.lua"/>
+
     <!-- Retail-style mail window reskin with Open All button -->
     <Script file="mail.lua"/>
 

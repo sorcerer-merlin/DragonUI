@@ -956,6 +956,30 @@ local function BuildEnhancementsTab(scroll)
     })
 
     -- ====================================================================
+    -- FLIGHT PATHS
+    -- ====================================================================
+    C:AddSpacer(scroll)
+    local flightSection = C:AddSection(scroll, "Flight Paths")
+
+    C:AddToggle(flightSection, {
+        label = "Confirm Long Flights",
+        desc = "Show the destination, time and price before taking off on a long flight, in case you clicked the wrong one.",
+        dbPath = "taxi.confirm",
+        callback = function()
+            Panel:SelectTab("enhancements")
+        end,
+    })
+
+    C:AddSlider(flightSection, {
+        label = "Ask From (Minutes)",
+        desc = "Flights at least this long ask first. 0 asks on every flight.",
+        dbPath = "taxi.confirm_minutes",
+        min = 0, max = 10, step = 0.5,
+        width = 200,
+        disabled = function() return not C:GetDBValue("taxi.confirm") end,
+    })
+
+    -- ====================================================================
     -- ERROR MESSAGES
     -- ====================================================================
     C:AddSpacer(scroll)
