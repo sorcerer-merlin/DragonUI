@@ -157,6 +157,9 @@
     <!-- Max camera distance past the Interface slider -->
     <Script file="camera.lua"/>
 
+    <!-- AFK screen (strips, statistics and a slow camera while away) -->
+    <Script file="afkscreen.lua"/>
+
     <!-- Addon Manager module -->
     <Script file="addonmanager_icons.lua"/>
     <Script file="addonmanager.lua"/>

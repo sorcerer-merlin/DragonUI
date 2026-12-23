@@ -1473,6 +1473,9 @@ local defaults = {
                 enabled = true, -- AddOns button in the Esc menu opening the in-game addon list
                 scale = 1, -- Addon list window scale on top of the UI scale
             },
+            afkscreen = {
+                enabled = true, -- Hide the interface and show the AFK screen while away
+            },
             mail = {
                 enabled = true, -- Retail-style mail window with the Open All button
             },
