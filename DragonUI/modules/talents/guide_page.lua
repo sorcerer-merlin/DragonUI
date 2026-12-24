@@ -359,8 +359,10 @@ function ns.PaintGuide()
     local guides = ns.GUIDES[ns.PlayerClass()]
     if not guides then return end
     if not root then buildRoot() end
-    ns.glyphArt:Paint(addon._dir .. "Talents\\Artifact\\" .. ns.ArtifactName(ns.PlayerClass()), 0, 1, 0, 1, ns.WIDTH)
-    ns.glyphArt:SetDesaturated(false)
+    -- The talent trees' own background, for the spec on show.
+    ns.glyphArt:Hide()
+    ns.SetClassArt(ns.PlayerClass(), view.spec, false)
+    ns.fx:Show()
     ns.SetPortraitClass(ns.PlayerClass())
     ns.SetTitle(L["How to Play"])
     ns.HideTrees()

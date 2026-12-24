@@ -14,6 +14,7 @@
     <Script file="build_advice.lua"/>
     <Script file="glyph_advice.lua"/>
     <Script file="guide_data.lua"/>
+    <Script file="guide_hunter.lua"/>
     <Script file="guide_page.lua"/>
     <Script file="build_sharing.lua"/>
     <Script file="pvp_orb.lua"/>
