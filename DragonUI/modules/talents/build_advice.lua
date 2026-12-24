@@ -1,7 +1,7 @@
 -- MediEvil: talent advice. Pick a spec and Questing or Dungeons in the Talent Builds menu: the talents to take next get a
 -- blue glow with the number of points, and "Fill in my points" stages them. Nothing is learned until Apply Changes.
 -- The builds are the character boost's own (Patch-Y, FrameXML/TalentBuilds.lua). Without that file none of this shows.
--- The choice is saved per character and talent spec. Hunter pets have one build per pet family type, so nothing to pick.
+-- The choice is saved per character and talent spec; glyph_advice.lua uses it too. Hunter pets have one build per pet family type, so nothing to pick.
 
 local addon = select(2, ...)
 local TM = addon.TalentModule
@@ -69,6 +69,8 @@ local function chosenBuild(group)
     end
     return nil
 end
+
+ns.ChosenBuild, ns.BuildName = chosenBuild, buildName
 
 local function petBuild(ctx)
     local data = source()

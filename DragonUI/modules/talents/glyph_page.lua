@@ -77,6 +77,7 @@ local function socketTooltip(button)
     local tip = GameTooltip
     tip:SetOwner(button, "ANCHOR_RIGHT")
     tip:SetGlyph(button.socket, ns.viewGroup)
+    ns.Call("GlyphAdviceTooltip", button, glyphName)
 end
 
 local function applyHover(button)
@@ -265,6 +266,8 @@ local LINE_STYLE = {
     desc = { font = "GameFontHighlightSmall", rgb = { 0.7, 0.7, 0.7 }, gap = 4, indent = 60 },
     none = { font = "SystemFont_Shadow_Med1", rgb = { 0.5, 0.5, 0.5 }, gap = 8, indent = 60 },
     empty = { font = "SystemFont_Shadow_Large", rgb = { 1, 1, 1 }, gap = 0, indent = 26 },
+    advice = { font = "SystemFont_Shadow_Med1", rgb = { 0.4, 0.75, 1 }, gap = 0, indent = 26 },
+    others = { font = "GameFontHighlightSmall", rgb = { 1, 0.6, 0.3 }, gap = 18, indent = 26 },
 }
 
 local function cardString(index, style)
@@ -304,6 +307,8 @@ local function activeGlyphs(group)
 end
 
 local function cardRows(group)
+    local advised = ns.Call("GlyphAdviceRows", group, glyphName, glyphDescription)
+    if advised then return advised end
     local majors, minors = activeGlyphs(group)
     local rows = {}
     if #majors + #minors == 0 then
@@ -344,7 +349,7 @@ local function paintCard(group, height)
     end
     local blockTop = max(24, floor((height - cursor) / 2))
 
-    local iconCount = 0
+    local iconCount, spots = 0, {}
     for index, row in ipairs(rows) do
         local x = row.kind == "empty" and CARD_X + CARD_W / 2 or CARD_X + row.style.indent
         local point = row.kind == "empty" and "TOP" or "TOPLEFT"
@@ -359,11 +364,19 @@ local function paintCard(group, height)
             icon:SetTexture(row.icon)
             icon:ClearAllPoints()
             icon:SetPoint("LEFT", card, "TOPLEFT", CARD_X + 26, -(blockTop + (row.top + bottom) / 2))
+            icon:SetDesaturated(row.dim and true or false)
             icon:Show()
+            if row.item then
+                spots[#spots + 1] = {
+                    item = row.item, x = CARD_X + 20, width = CARD_W - 40, top = blockTop + row.top, height = bottom - row.top,
+                }
+            end
         end
     end
     for index = #rows + 1, #cardLines do cardLines[index]:Hide() end
     for index = iconCount + 1, #cardIcons do cardIcons[index]:Hide() end
+
+    ns.Call("PlaceGlyphHits", card, spots)
 
     local top, bottom = blockTop - 40, blockTop + cursor + 40
     if bottom - top < 199 then
@@ -487,7 +500,7 @@ local function optionsGear()
         ns.TitledTip(self, L["Glyph options"], L["Toggle slot name labels and the active-effects list."])
     end)
     gear:SetScript("OnClick", function(self)
-        addon.Menu.Open(self, {
+        local menu = {
             { text = L["Glyph options"], isTitle = true },
             {
                 text = L["Show glyph names"], keepShown = true,
@@ -499,7 +512,11 @@ local function optionsGear()
                 checked = function() return ns.Profile().glyph_effects ~= false end,
                 func = function() flipOption("glyph_effects", true) end,
             },
-        })
+        }
+        if ns.viewGroup == ns.ActiveGroup() then
+            ns.Call("AddAdviceMenu", function(entry) table.insert(menu, #menu - 2, entry) end)
+        end
+        addon.Menu.Open(self, menu)
     end)
 end
 
@@ -607,6 +624,7 @@ function ns.PaintGlyphs()
         end
     end
     drawHub(group == activeGroup)
+    ns.Call("MarkGlyphSockets", sockets, group)
 
     if effects then
         card:Show()

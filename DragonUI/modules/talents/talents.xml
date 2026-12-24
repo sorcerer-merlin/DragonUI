@@ -12,6 +12,7 @@
     <Script file="build_editor.lua"/>
     <Script file="build_menu.lua"/>
     <Script file="build_advice.lua"/>
+    <Script file="glyph_advice.lua"/>
     <Script file="build_sharing.lua"/>
     <Script file="pvp_orb.lua"/>
     <Script file="entry_points.lua"/>
