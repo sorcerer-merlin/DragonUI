@@ -111,6 +111,7 @@ local function rootEntries()
         add({ isDivider = true })
     end
 
+    ns.Call("AddAdviceMenu", add)
     add({ text = L["Talent Builds"], isTitle = true })
     add({ text = L["New build"], func = function() ns.NewBuild(false) end })
     add({ text = L["New build from current talents"], func = function() ns.NewBuild(true) end })

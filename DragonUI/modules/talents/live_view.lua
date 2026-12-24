@@ -101,6 +101,7 @@ function ns.PaintLive()
         petDeepest = max(petDeepest, deepest)
     end
     if ctx.pet then view.shift = max(0, ns.depth - petDeepest) * 23 end
+    ns.Call("MarkAdvice", ctx, view)
     ns.PaintTrees(view)
 
     if ctx.pet then
@@ -171,6 +172,7 @@ function ns.NodeTooltip(node)
     local ctx = ns.ViewContext()
     GameTooltip:SetOwner(node, "ANCHOR_RIGHT")
     GameTooltip:SetTalent(node.tree, node.index, ctx.inspect, ctx.pet, ctx.group, ctx.preview)
+    ns.Call("AdviceTooltip", node, ctx)
 end
 
 function ns.NodeClicked(node, button)
@@ -235,7 +237,7 @@ local CLEARS_HISTORY = {
 }
 
 local function onTalentEvent(event, unit)
-    if not TM.applied then return end
+    if not TM.applied or ns.staging then return end
     if event == "UNIT_PORTRAIT_UPDATE" then
         if unit == "pet" and ns.win:IsShown() and ns.PetView() and not ns.edit and not ns.GlyphView() then
             ns.SetPortraitUnit("pet")

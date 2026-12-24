@@ -1195,3 +1195,20 @@ L["Mail"] = true
 L["Retail-style mail window with Open All button"] = true
 L["Open All"] = true
 L["Opening..."] = true
+
+-- Talent advice (modules/talents/build_advice.lua)
+L["Questing"] = true
+L["Dungeons"] = true
+L["Questing and Dungeons"] = true
+L["Talent advice"] = true
+L["Talent advice: %s"] = true
+L["This build takes rank %d / %d"] = true
+L["Levels: %s"] = true
+L["Points to put here now: %d"] = true
+L["Your next point goes here"] = true
+L["Points spent outside this build: %d. A class trainer can reset your talents."] = true
+L["Points filled in. Click Apply Changes to learn them."] = true
+L["Fill in my points"] = true
+L["Previews the talents this build takes next, as many as you have points for. Nothing is learned until you click Apply Changes."] = true
+L["No advice"] = true
+L["Talent advice (%s): next is %s. Unspent points: %d."] = true

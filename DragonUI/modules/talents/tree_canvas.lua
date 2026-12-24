@@ -172,6 +172,41 @@ local function setIcon(node, path, round)
     node.icon:SetTexCoord(0, 1, 0, 1)
 end
 
+-- MediEvil: the talent advice glow and its point count (build_advice.lua). Its art is the green glows made white, because
+-- the client greys a texture after tinting it: SetDesaturated plus a colour only gives white.
+local ADVICE_CELLS = { -- by glow atlas: left, right, top, bottom
+    ["talents-node-square-greenglow"] = { 2 / 512, 170 / 512, 2 / 256, 170 / 256 },
+    ["talents-node-circle-greenglow"] = { 174 / 512, 256 / 512, 2 / 256, 84 / 256 },
+    ["talents-node-apex-large-glow"] = { 260 / 512, 408 / 512, 2 / 256, 150 / 256 },
+}
+
+local function markAdvice(node, look, points)
+    if not points then
+        if node.advice then
+            node.advice:Hide()
+            node.adviceCount:SetText("")
+        end
+        return
+    end
+    if not node.advice then
+        node.advice = node:CreateTexture(nil, "OVERLAY")
+        node.advice:SetPoint("CENTER", node, "CENTER", 0, 0)
+        node.advice:SetTexture(addon._dir .. "Talents\\talents-advice-glow.tga")
+        node.advice:SetBlendMode("ADD")
+        node.advice:SetVertexColor(0.12, 0.58, 1)
+        node.adviceCount = node:CreateFontString(nil, "OVERLAY")
+        node.adviceCount:SetFont(STANDARD_TEXT_FONT, 13, "THICKOUTLINE")
+        node.adviceCount:SetTextColor(0.45, 0.8, 1)
+        node.adviceCount:SetPoint("TOPLEFT", node, "TOPLEFT", -5, 5)
+    end
+    local cell = ADVICE_CELLS[look.glow]
+    node.advice:SetTexCoord(cell[1], cell[2], cell[3], cell[4])
+    node.advice:SetSize(look.ring + 26, look.ring + 26)
+    node.advice:SetAlpha(points > 0 and 1 or 0.5)
+    node.advice:Show()
+    node.adviceCount:SetText(points > 0 and "+" .. points or "")
+end
+
 local function dressNode(node, entry)
     local key = ns.ShapeFor(entry.tier, entry.exceptional)
     setShape(node, key)
@@ -207,6 +242,7 @@ local function dressNode(node, entry)
         end
     end
     node.rank:SetText((entry.rank or 0) > 0 and entry.rank or "")
+    markAdvice(node, look, entry.advise)
 
     node.state = state
     node.glints = state ~= "green"

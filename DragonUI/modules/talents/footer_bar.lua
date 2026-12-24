@@ -182,6 +182,7 @@ function ns.BuildFooterControls(footer)
     bar.points = points
 
     buildModeButtons(footer, apply)
+    ns.Call("BuildAdviceButton", footer)
 end
 
 function ns.SetPointsText(text)
@@ -244,6 +245,7 @@ function ns.UpdateFooter()
     bar.search:SetShownCompat(live or browsing)
 
     ns.Call("ShowOrb", not inspect and not glyph and not edit)
+    ns.Call("UpdateAdviceButton")
     ns.Call("UpdateSpecCog")
     ns.Call("UpdateGlyphSwitch")
     ns.Call("PlaceCatcher")
