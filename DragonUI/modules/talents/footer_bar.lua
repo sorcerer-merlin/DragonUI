@@ -248,5 +248,6 @@ function ns.UpdateFooter()
     ns.Call("UpdateAdviceButton")
     ns.Call("UpdateSpecCog")
     ns.Call("UpdateGlyphSwitch")
+    ns.Call("UpdateGuideSwitch")
     ns.Call("PlaceCatcher")
 end

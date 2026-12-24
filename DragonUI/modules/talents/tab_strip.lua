@@ -49,7 +49,7 @@ end
 
 local function chainTabs()
     local previous
-    for index = 1, 4 do
+    for index = 1, 5 do
         local button = tab(index)
         if button and button:IsShown() then
             button:ClearAllPoints()
@@ -70,7 +70,9 @@ local function tabClicked(button)
     end
     PlaySound("igCharacterInfoTab")
     local id = button:GetID()
-    if id == 4 then
+    if id == 5 then
+        ns.OpenGuidePage()
+    elseif id == 4 then
         ns.wantPet = false
         ns.SetGlyphPage(true)
     elseif id == 3 then
@@ -90,7 +92,7 @@ local function tabEnter(button)
 end
 
 function ns.BuildTabs(holder)
-    for index = 1, 4 do
+    for index = 1, 5 do
         local button = CreateFrame("Button", TAB_PREFIX .. index, holder, "CharacterFrameTabButtonTemplate")
         button:SetID(index)
         button:SetScript("OnClick", tabClicked)
@@ -99,7 +101,7 @@ function ns.BuildTabs(holder)
         -- characterpanel/tabs.lua calls this instead of re-chaining the character panel's own tabs.
         button._duiRelayout = chainTabs
     end
-    PanelTemplates_SetNumTabs(ns.win, 4)
+    PanelTemplates_SetNumTabs(ns.win, 5)
 end
 
 function ns.RefreshTabs()
@@ -111,15 +113,17 @@ function ns.RefreshTabs()
         outside and dual,
         outside and ns.PetHasTalents(),
         outside and UnitLevel("player") >= (SHOW_INSCRIPTION_LEVEL or 15),
+        outside and ns.HasGuide(),
     }
     local labels = {
         dual and ns.SpecName(1) or TALENTS,
         ns.SpecName(2),
         PET,
         GLYPHS,
+        L["How to Play"],
     }
     local CP = characterPanel()
-    for index = 1, 4 do
+    for index = 1, 5 do
         local button = tab(index)
         button:SetText(labels[index])
         button:SetShownCompat(wanted[index])
@@ -132,7 +136,9 @@ function ns.RefreshTabs()
         end
     end
     local selected = ns.viewGroup
-    if ns.GlyphView() then
+    if ns.GuideView() then
+        selected = 5
+    elseif ns.GlyphView() then
         selected = 4
     elseif ns.PetView() then
         selected = 3

@@ -467,7 +467,7 @@ end
 
 function ns.UpdateGlyphSwitch()
     if not switch then return end
-    local shown = ns.GlyphView() and ns.PlayerGroups() >= 2
+    local shown = ns.GlyphView() and not ns.GuideView() and ns.PlayerGroups() >= 2
     switch:SetShownCompat(shown)
     if not shown then return end
     local widths = {}
@@ -635,7 +635,7 @@ function ns.PaintGlyphs()
 end
 
 TM.GlyphsRefresh = function()
-    if ns.win and ns.win:IsShown() and ns.GlyphView() then ns.PaintGlyphs() end
+    if ns.win and ns.win:IsShown() and ns.GlyphView() and not ns.GuideView() then ns.PaintGlyphs() end
 end
 
 -- Glyph events ------------------------------------------------------------------------------------

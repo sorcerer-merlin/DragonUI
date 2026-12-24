@@ -216,7 +216,9 @@ end
 function ns.Repaint()
     local win = ns.win
     if not win or not win:IsShown() then return end
-    if ns.GlyphView() then
+    if ns.Call("GuideView") then
+        ns.PaintGuide()
+    elseif ns.GlyphView() then
         ns.Call("PaintGlyphs")
     elseif ns.edit then
         ns.Call("PaintEditor")

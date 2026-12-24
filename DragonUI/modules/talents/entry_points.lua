@@ -78,7 +78,7 @@ end
 
 function ns.ToggleGlyphs()
     if not TM.applied then return end
-    if ns.win:IsShown() and ns.GlyphView() then
+    if ns.win:IsShown() and ns.GlyphView() and not ns.GuideView() then
         ns.win:Hide()
     else
         ns.OpenGlyphs()

@@ -300,6 +300,8 @@ end
 -- Glyph page swaps the region's content; the next repaint brings the trees and class art back.
 function ns.SetGlyphPage(on)
     ns.glyphPage = on and true or false
+    ns.guidePage = false -- guide_page.lua turns it on after this
+    ns.Call("HideGuideRoot")
     if not ns.win then return end
     if ns.glyphPage then
         ns.viewGroup = ns.ActiveGroup()

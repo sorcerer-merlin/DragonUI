@@ -1220,3 +1220,7 @@ L["At level %d"] = true
 L["In use, not in this build: %s"] = true
 L["It's in your bags: right-click it there, then click this socket."] = true
 L["%s, for now"] = true
+L["How to Play"] = true
+L["Your specialization"] = true
+L["Needs a talent"] = true
+L["Not learned yet"] = true
