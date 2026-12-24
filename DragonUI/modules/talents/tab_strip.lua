@@ -109,7 +109,7 @@ function ns.RefreshTabs()
     local outside = ns.inspectUnit == nil
     local dual = ns.PlayerGroups() >= 2
     local wanted = {
-        outside,
+        outside and ns.TalentsUnlocked(),
         outside and dual,
         outside and ns.PetHasTalents(),
         outside and UnitLevel("player") >= (SHOW_INSCRIPTION_LEVEL or 15),

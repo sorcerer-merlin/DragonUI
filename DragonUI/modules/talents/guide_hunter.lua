@@ -148,7 +148,21 @@ BEAST_MASTERY.about = "You and your pet hunt together, and your pet does much of
 MARKSMANSHIP.about = "Strong, careful shots from far away."
 SURVIVAL.about = "Exploding shots, black arrows and traps."
 
-ns.GUIDES.HUNTER = { BEAST_MASTERY, MARKSMANSHIP, SURVIVAL }
+-- Below level 10: see guide_data.lua.
+local FIRST_STEPS = {
+    about = "You shoot from far away while your pet keeps the enemy busy.",
+    note = "Let your pet hit the enemy first, and stay well back, because you can't shoot an enemy right next to you. "
+        .. "Your pet heals by itself after a fight.",
+    { { title = "Your pet", CALL, MEND, TAME },
+      { title = "A normal fight", MARK, STING, ARCANE, AUTO } },
+    { { title = "When it goes wrong",
+        { spell = 5116, text = "An enemy comes for you: slows it down." },
+        { spell = 2973, text = "Too close to shoot: hit it by hand." },
+        { spell = 982, text = "Your pet died. Best after the fight." } },
+      { title = "Before you fight", { spell = 13163, chain = { 13163, 13165 }, text = "Keep it on at all times." } } },
+}
+
+ns.GUIDES.HUNTER = { BEAST_MASTERY, MARKSMANSHIP, SURVIVAL, firstSteps = FIRST_STEPS }
 
 -- The level each spell is learned at.
 for spell, level in pairs({

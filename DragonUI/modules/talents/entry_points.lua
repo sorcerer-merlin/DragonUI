@@ -38,8 +38,25 @@ local function showOrRepaint()
     end
 end
 
+-- MediEvil: talents start at level 10, but How to Play is for new characters, so until then the window opens on that page.
+function ns.TalentsUnlocked()
+    return UnitLevel("player") >= talentLevel()
+end
+
+local function onlyGuide()
+    return not ns.TalentsUnlocked() and ns.HasGuide()
+end
+
+local function openGuide()
+    ns.LeaveInspect()
+    ns.OpenGuidePage()
+    showOrRepaint()
+end
+
 function ns.OpenTalents()
-    if not TM.applied or not levelAllows(talentLevel()) then return end
+    if not TM.applied then return end
+    if onlyGuide() then return openGuide() end
+    if not levelAllows(talentLevel()) then return end
     local wasInspecting = ns.inspectUnit ~= nil
     ns.LeaveInspect()
     if not ns.win:IsShown() then
@@ -53,10 +70,11 @@ end
 function ns.ToggleTalents()
     if not TM.applied then return end
     local win = ns.win
-    if win:IsShown() and not ns.inspectUnit and not ns.GlyphView() then
+    if win:IsShown() and not ns.inspectUnit and (not ns.GlyphView() or onlyGuide()) then
         win:Hide()
         return
     end
+    if onlyGuide() then return openGuide() end
     if not levelAllows(talentLevel()) then return end
     ns.LeaveInspect()
     freshView()
@@ -187,9 +205,24 @@ local function installEntryPoints()
         TalentMicroButton:SetScript("OnClick", function() ns.ToggleTalents() end)
     end
     hooksecurefunc("UpdateMicroButtons", function()
-        if ns.win and ns.win:IsShown() and TalentMicroButton then
+        if not TalentMicroButton then return end
+        if ns.win and ns.win:IsShown() then
             TalentMicroButton:SetButtonState("PUSHED", 1)
+        elseif onlyGuide() then
+            TalentMicroButton:Enable()
+            TalentMicroButton:SetButtonState("NORMAL")
+            TalentMicroButton.tooltipText = MicroButtonTooltipText(addon.L["How to Play"], "TOGGLETALENTS")
         end
+    end)
+    UpdateMicroButtons()
+    ns.Listen("PLAYER_LEVEL_UP", function()
+        -- Level 10 brings the Talents tab in while the window is open.
+        addon:After(0.5, function()
+            if TalentMicroButton and ns.TalentsUnlocked() then
+                TalentMicroButton.tooltipText = MicroButtonTooltipText(TALENTS_BUTTON, "TOGGLETALENTS")
+            end
+            if ns.win:IsShown() then ns.Repaint() end
+        end)
     end)
 
     UIParent:UnregisterEvent("USE_GLYPH")

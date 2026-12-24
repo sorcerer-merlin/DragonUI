@@ -164,8 +164,29 @@ AFFLICTION.about = "Curses and plagues that eat the enemy away while you stay ou
 DEMONOLOGY.about = "You and your demon fight as a team, and later you turn into one yourself."
 DESTRUCTION.about = "Fire and shadow in big, fast hits."
 
+-- Below level 10 ----------------------------------------------------------------------------------
+-- No talents yet, so one page for the class, with only what it can have by then.
+
+local FIRST_STEPS = {
+    about = "You fight from far away with curses, fire and shadow, and a demon fights beside you.",
+    note = "Stand well back, start with your curse, and keep casting until the enemy dies. "
+        .. "Eat and drink after a fight to get your health and mana back.",
+    { { title = "Your demon",
+        { spell = 688, untilKnown = 697, text = "Stands beside you and throws fire." },
+        VOIDWALKER },
+      { title = "A normal fight", WEAKNESS, AGONY,
+        { spell = 348, text = "Next, standing still." },
+        { spell = 172, text = "Next. You can cast it while moving." },
+        { spell = 686, text = "Until it dies." },
+        { spell = 1120, text = "Below 25% health. A Voidwalker costs one Soul Shard." } } },
+    { { title = "When it goes wrong",
+        { spell = 5782, text = "One enemy too many: make it run." },
+        { spell = 1454, text = "Out of mana: turns some of your health into mana." } },
+      READY },
+}
+
 addon.TalentModule.ns.GUIDES = {
-    WARLOCK = { AFFLICTION, DEMONOLOGY, DESTRUCTION },
+    WARLOCK = { AFFLICTION, DEMONOLOGY, DESTRUCTION, firstSteps = FIRST_STEPS },
 }
 
 -- The level each spell is learned at.

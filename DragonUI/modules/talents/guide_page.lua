@@ -14,8 +14,8 @@ local SIDE_X, SIDE_W = 34, 226
 local CARD_X, CARD_W, CARD_TOP = { 276, 694 }, 408, 62
 local BLUE, GOLD, GREY = { 0.4, 0.75, 1 }, { 1, 0.82, 0 }, { 0.5, 0.5, 0.5 }
 
-local root, about, note, switch
-local specButtons, cards = {}, {}
+local root, about, note, switch, choose
+local specButtons, specRows, cards = {}, {}, {}
 local view = { spec = 1, use = "questing" }
 
 function ns.GuideView()
@@ -318,7 +318,50 @@ local function buildSwitch()
 end
 
 function ns.UpdateGuideSwitch()
-    if switch then switch:SetShownCompat(ns.GuideView()) end
+    if switch then switch:SetShownCompat(ns.GuideView() and ns.TalentsUnlocked()) end
+end
+
+-- Below level 10 there is no spec yet: the left column says what the choice will be.
+local function newSpecRow()
+    local row = CreateFrame("Frame", nil, root)
+    row:SetWidth(SIDE_W)
+    row.icon = row:CreateTexture(nil, "ARTWORK")
+    row.icon:SetSize(30, 30)
+    row.icon:SetPoint("TOPLEFT", row, "TOPLEFT", 4, -4)
+    row.ring = row:CreateTexture(nil, "OVERLAY")
+    row.ring:SetSize(53, 53)
+    row.ring:SetPoint("CENTER", row.icon, "CENTER", 0, 0)
+    row.ring:SetTexture(addon._dir .. "Talents\\glyph-ring-gold")
+    row.name = row:CreateFontString(nil, "OVERLAY", "SystemFont_Shadow_Med1")
+    row.name:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
+    row.name:SetPoint("TOPLEFT", row, "TOPLEFT", 48, 0)
+    row.about = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    row.about:SetTextColor(0.75, 0.75, 0.75)
+    row.about:SetWidth(SIDE_W - 48)
+    row.about:SetJustifyH("LEFT")
+    row.about:SetPoint("TOPLEFT", row.name, "BOTTOMLEFT", 0, -3)
+    return row
+end
+
+local function paintSide(guides, early)
+    about:ClearAllPoints()
+    about:SetPoint("TOPLEFT", root, "TOPLEFT", SIDE_X, -(CARD_TOP + (early and 14 or 26 + #guides * 70)))
+    choose:SetShownCompat(early)
+    for index, button in ipairs(specButtons) do
+        button:SetShownCompat(not early)
+        local row = specRows[index] or newSpecRow()
+        specRows[index] = row
+        row:SetShownCompat(early)
+        if early then
+            local name, icon = GetTalentTabInfo(index, false, false, ns.ActiveGroup())
+            SetPortraitToTexture(row.icon, icon)
+            row.name:SetText(name)
+            row.about:SetText(guides[index].about)
+            row:SetHeight(max(40, row.name:GetStringHeight() + 3 + row.about:GetStringHeight()))
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", index == 1 and choose or specRows[index - 1], "BOTTOMLEFT", 0, index == 1 and -12 or -14)
+        end
+    end
 end
 
 -- The page ----------------------------------------------------------------------------------------
@@ -351,6 +394,11 @@ local function buildRoot()
         text:SetJustifyH("LEFT")
     end
 
+    choose = root:CreateFontString(nil, "OVERLAY", "SystemFont_Shadow_Med1")
+    choose:SetTextColor(BLUE[1], BLUE[2], BLUE[3])
+    choose:SetPoint("TOPLEFT", note, "BOTTOMLEFT", 0, -28)
+    choose:SetText(L["At level 10 you choose one of these:"])
+
     for index = 1, 2 do cards[index] = newCard(index) end
     buildSwitch()
 end
@@ -361,16 +409,19 @@ function ns.PaintGuide()
     if not root then buildRoot() end
     -- The talent trees' own background, for the spec on show.
     ns.glyphArt:Hide()
-    ns.SetClassArt(ns.PlayerClass(), view.spec, false)
+    local early = not ns.TalentsUnlocked()
+    ns.SetClassArt(ns.PlayerClass(), early and 1 or view.spec, false)
     ns.fx:Show()
     ns.SetPortraitClass(ns.PlayerClass())
     ns.SetTitle(L["How to Play"])
     ns.HideTrees()
     root:Show()
 
-    local guide = guides[view.spec] or guides[1]
-    local page = guide[view.use]
-    ns.PaintGuideSpecs()
+    local guide = early and guides.firstSteps or guides[view.spec] or guides[1]
+    local page = early and guide or guide[view.use]
+    paintSide(guides, early)
+    if not early then ns.PaintGuideSpecs() end
+    ns.UpdateGuideSwitch()
     about:SetText(guide.about)
     note:SetText(page.note)
 
@@ -414,3 +465,8 @@ ns.Listen("SPELLS_CHANGED", function()
         if ns.GuideView() and ns.win:IsShown() then ns.PaintGuide() end
     end)
 end)
+
+-- Patch-Y's new player tutorial (FrameXML/NewPlayerTutorial.lua) ends by pointing at this page, if the class has one.
+function DragonUI_HasHowToPlay()
+    return TM.applied and ns.HasGuide() or false
+end

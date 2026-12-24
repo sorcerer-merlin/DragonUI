@@ -1224,3 +1224,4 @@ L["How to Play"] = true
 L["Your specialization"] = true
 L["Needs a talent"] = true
 L["Not learned yet"] = true
+L["At level 10 you choose one of these:"] = true
